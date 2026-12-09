@@ -1,0 +1,16 @@
+# 统一换行，避免 Windows/Linux 协作时 build.bat 被改坏
+* text=auto
+
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.cpp text eol=lf
+*.h text eol=lf
+*.md text eol=lf
+*.manifest text eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.exe binary

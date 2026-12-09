@@ -1,0 +1,78 @@
+// =============================================================================
+//  MonsterManager.h  ·  怪物群、伤害与 BOSS 行为（C 模块）
+//  ---------------------------------------------------------------------------
+//  这里集中处理所有“怪”的规则：
+//      · 沿路径移动，到终点扣答卷耐久；
+//      · 失忆怪定期净化自身 debuff；
+//      · BOSS 定期攻击附近塔，优先打“体”系嘲讽塔；
+//      · 死亡结算灵感/分数，泄漏结算耐久；
+//      · 提供范围伤害、减速、眩晕给 B 模块调用。
+// =============================================================================
+#pragma once
+
+#include "../core/Map.h"
+#include "../core/Renderer.h"
+#include "../core/Types.h"
+#include "Monster.h"
+
+#include <vector>
+
+namespace cwd {
+
+class Effects;
+class TowerManager;
+struct GameState;
+
+class MonsterManager {
+public:
+    void reset();
+
+    int spawn(MonsterKind kind, float hpScale = 1.0f,
+              float speedScale = 1.0f);
+
+    void update(float dt, Map& map, GameState& state, Effects& effects,
+                TowerManager& towers);
+    void draw(Renderer& renderer, const Map& map, float time) const;
+
+    // ---- 查询 ---------------------------------------------------------------
+    int aliveCount() const;
+    bool bossAlive() const;
+    const Monster* boss() const;
+    Monster* find(int id);
+    const Monster* find(int id) const;
+    const std::vector<Monster>& monsters() const { return monsters_; }
+    const Monster* monsterAt(const Vec2& point, float extraRadius = 4.0f) const;
+    const Monster* bestTargetInRange(const Vec2& center,
+                                     float rangePx) const;
+
+    // ---- 伤害 / 控制（B 模块调用） -----------------------------------------
+    void damage(int id, float amount, TowerKind source, bool critical,
+                Effects& effects, GameState& state);
+    void damageArea(const Vec2& center, float radius, float amount,
+                    TowerKind source, int primaryId, bool critical,
+                    Effects& effects, GameState& state);
+    void applySlow(int id, float percent, float duration);
+    void applySlowArea(const Vec2& center, float radius, float percent,
+                       float duration);
+    void applyStun(int id, float duration);
+    void stunArea(const Vec2& center, float radius, float duration);
+
+private:
+    void updateMovement(float dt, Map& map, GameState& state, Effects& effects);
+    void updateBoss(float dt, Map& map, GameState& state, Effects& effects,
+                    TowerManager& towers);
+    void updateForgetful(float dt, Effects& effects);
+    void syncBossState(GameState& state) const;
+    void onKilled(Monster& monster, GameState& state, Effects& effects);
+    void onLeaked(Monster& monster, GameState& state, Effects& effects);
+    void bossAttack(Monster& monster, Map& map, GameState& state,
+                    Effects& effects, TowerManager& towers);
+
+    std::vector<Monster> monsters_;
+    int nextId_ = 1;
+    float time_ = 0.0f;
+    bool bossEnrageAnnounced_ = false;
+    bool bossSummoned_ = false;
+};
+
+} // namespace cwd

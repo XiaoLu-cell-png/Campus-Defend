@@ -1,0 +1,116 @@
+// =============================================================================
+//  TowerManager.h  ·  建造、合体、索敌、弹道（B 模块）
+//  ---------------------------------------------------------------------------
+//  B 模块的核心不是“画塔”，而是三套规则：
+//      1. 经济：灵感点数够不够、卖塔返还多少；
+//      2. 合体：四邻 + 配方表 + 两塔替换成一塔；
+//      3. 战斗：光环叠加 → 选最靠近终点的怪 → 发射弹道 → 结算伤害。
+// =============================================================================
+#pragma once
+
+#include "../core/Map.h"
+#include "../core/Renderer.h"
+#include "../core/Types.h"
+#include "Tower.h"
+
+#include <memory>
+#include <vector>
+
+namespace cwd {
+
+class MonsterManager;
+class Effects;
+struct GameState;
+
+// 抛射物：记录目标 id，飞行途中持续追踪；目标提前死亡则飞向最后位置。
+struct Projectile {
+    bool active = true;
+    int targetId = -1;
+    TowerKind kind = TowerKind::Math;
+    Vec2 pos{};
+    Vec2 prev{};
+    Vec2 targetPos{};
+    float speed = 480.0f;
+    float damage = 0.0f;
+    float splashPx = 0.0f;
+    float slowPercent = 0.0f;
+    float slowDuration = 0.0f;
+    float stunDuration = 0.0f;
+    bool critical = false;
+    float life = 0.0f;
+    float maxLife = 3.0f;
+};
+
+// 算法塔的连锁光束
+struct Beam {
+    Vec2 a{};
+    Vec2 b{};
+    std::uint32_t color = 0xFFC6A14A;
+    float width = 2.0f;
+    float life = 0.0f;
+    float maxLife = 0.22f;
+};
+
+class TowerManager {
+public:
+    void reset(Map& map);
+
+    // ---- 建造 / 出售 --------------------------------------------------------
+    bool place(Map& map, const Cell& cell, TowerKind kind, GameState& state,
+               Effects& effects);
+    bool sell(Map& map, const Cell& cell, GameState& state, Effects& effects);
+
+    // ---- 合体 ---------------------------------------------------------------
+    bool canMerge(const Cell& a, const Cell& b) const;
+    bool tryMerge(Map& map, const Cell& a, const Cell& b, GameState& state,
+                  Effects& effects);
+
+    // ---- 查询 ---------------------------------------------------------------
+    Tower* find(const Cell& cell);
+    const Tower* find(const Cell& cell) const;
+    const std::vector<std::unique_ptr<Tower>>& towers() const { return towers_; }
+    int count() const { return static_cast<int>(towers_.size()); }
+
+    // BOSS 优先攻击“体”系塔；没有嘲讽塔时返回最近的普通塔。
+    Tower* nearestTaunt(const Vec2& point, float maxDistance) const;
+
+    // ---- 每帧更新 -----------------------------------------------------------
+    void update(float dt, Map& map, MonsterManager& monsters, GameState& state,
+                Effects& effects);
+
+    // ---- 绘制 ---------------------------------------------------------------
+    void draw(Renderer& renderer, const Map& map, const GameState& state,
+              float time) const;
+    void drawGhost(Renderer& renderer, const Map& map,
+                   const GameState& state, float time) const;
+
+    // BOSS 的挂科冲击：扣塔血，塔毁则释放格子。
+    void damageTowerAt(Map& map, const Cell& cell, int amount,
+                       GameState& state, Effects& effects);
+
+    const std::vector<Projectile>& projectiles() const { return projectiles_; }
+    const std::vector<Beam>& beams() const { return beams_; }
+
+private:
+    Tower* addTower(Map& map, TowerKind kind, const Cell& cell);
+    void removeTowerAt(const Cell& cell, Map& map, bool releaseCell);
+    void fire(Tower& tower, MonsterManager& monsters, const Map& map,
+              GameState& state, Effects& effects);
+    void fireBeam(Tower& tower, int primaryId, MonsterManager& monsters,
+                  const Map& map, GameState& state, Effects& effects);
+    void updateProjectiles(float dt, MonsterManager& monsters,
+                           GameState& state, Effects& effects);
+    void updateUtility(float dt, Map& map, MonsterManager& monsters,
+                       GameState& state, Effects& effects);
+    float auraMultiplierFor(const Tower& tower, const Map& map) const;
+    int bestTarget(const Tower& tower, const MonsterManager& monsters) const;
+
+    int nextId_ = 1;
+    float inspirationAccum_ = 0.0f;
+    float time_ = 0.0f;
+    std::vector<std::unique_ptr<Tower>> towers_;
+    std::vector<Projectile> projectiles_;
+    std::vector<Beam> beams_;
+};
+
+} // namespace cwd

@@ -1,0 +1,507 @@
+// =============================================================================
+//  TowerManager.cpp  ·  建造、合体、光环、索敌、弹道结算
+//  ---------------------------------------------------------------------------
+//  关键规则（答辩可讲）：
+//      · 索敌选“路径进度最大”的怪，而不是最近的怪，能显著减少漏怪；
+//      · 光环先算倍率，再乘学科克制，最终伤害 = 基础 × 光环 × 克制；
+//      · 合体不花钱，但两座塔必须四邻且配方命中，合体后占格不变；
+//      · 目标提前死亡时，弹道飞向最后记录位置，不会凭空消失。
+// =============================================================================
+#include "TowerManager.h"
+
+#include "TowerCatalog.h"
+#include "../core/Theme.h"
+#include "../monster/Effects.h"
+#include "../monster/MonsterManager.h"
+#include "../ui/GameState.h"
+
+#include <algorithm>
+#include <cmath>
+#include <string>
+
+namespace cwd {
+namespace {
+
+float projectileSpeed(TowerKind kind) {
+    switch (kind) {
+        case TowerKind::Code:         return 780.0f;
+        case TowerKind::Program:      return 920.0f;
+        case TowerKind::Math:         return 560.0f;
+        case TowerKind::English:      return 470.0f;
+        case TowerKind::Translation:  return 540.0f;
+        case TowerKind::Question:     return 410.0f;
+        case TowerKind::RealQuestion: return 430.0f;
+        case TowerKind::Physique:     return 390.0f;
+        case TowerKind::Fitness:      return 360.0f;
+        default:                      return 500.0f;
+    }
+}
+
+} // namespace
+
+void TowerManager::reset(Map& map) {
+    for (const auto& tower : towers_) {
+        if (tower) map.occupy(tower->cell(), false);
+    }
+    towers_.clear();
+    projectiles_.clear();
+    beams_.clear();
+    nextId_ = 1;
+    inspirationAccum_ = 0.0f;
+    time_ = 0.0f;
+}
+
+Tower* TowerManager::addTower(Map& map, TowerKind kind, const Cell& cell) {
+    towers_.push_back(std::make_unique<Tower>(nextId_++, kind, cell));
+    Tower* tower = towers_.back().get();
+    map.occupy(cell, true);
+    return tower;
+}
+
+bool TowerManager::place(Map& map, const Cell& cell, TowerKind kind,
+                         GameState& state, Effects& effects) {
+    if (!isBaseTower(kind)) {
+        state.toast(L"合体塔不能直接建造，请先放两座基础塔");
+        return false;
+    }
+    if (!map.inBounds(cell)) return false;
+    if (map.occupied(cell)) {
+        state.toast(L"这个格子已经有塔了");
+        return false;
+    }
+    if (!map.canBuild(cell)) {
+        state.toast(L"道路和答卷格不能建造");
+        return false;
+    }
+    if (count() >= config::kMaxTowers) {
+        state.toast(L"塔位已达上限");
+        return false;
+    }
+
+    const int cost = towerCost(kind);
+    if (state.points < cost) {
+        state.toast(L"灵感不足：需要 " + std::to_wstring(cost) +
+                    L"，当前 " + std::to_wstring(state.points));
+        return false;
+    }
+
+    state.points -= cost;
+    Tower* tower = addTower(map, kind, cell);
+    tower->onMergeBirth();
+    state.built += 1;
+    state.selectedCell = cell;
+    state.buildKind = kind; // 保持建造模式，方便连续放同类塔
+
+    const Vec2 pos = tower->center(map);
+    effects.ring(pos, 6.0f, config::kCell * 0.74f,
+                 withAlpha(towerColor(kind), 0.8f), 0.45f, 2.0f);
+    effects.burst(pos, towerColor(kind), 8, 70.0f);
+    effects.floatingText({pos.x, pos.y - 26.0f}, L"-" + std::to_wstring(cost),
+                         theme::kInkSoft, 11.0f, 22.0f);
+    return true;
+}
+
+bool TowerManager::sell(Map& map, const Cell& cell, GameState& state,
+                        Effects& effects) {
+    Tower* tower = find(cell);
+    if (!tower) return false;
+
+    const int refund = static_cast<int>(tower->sellValue() * 0.6f);
+    const Vec2 pos = tower->center(map);
+    const std::wstring name = tower->name();
+    state.points += refund;
+    state.selectedCell = {-1, -1};
+    removeTowerAt(cell, map, true);
+
+    effects.ring(pos, 5.0f, 42.0f, 0xC08F7A55, 0.35f, 1.5f);
+    effects.burst(pos, theme::kInkFaint, 5, 45.0f);
+    effects.floatingText({pos.x, pos.y - 22.0f}, L"+" + std::to_wstring(refund),
+                         theme::kGoldDeep, 12.0f, 24.0f);
+    state.toast(L"已拆除 " + name + L"，返还 " + std::to_wstring(refund) +
+                L" 灵感");
+    return true;
+}
+
+bool TowerManager::canMerge(const Cell& a, const Cell& b) const {
+    if (!a.valid() || !b.valid() || !adjacent(a, b)) return false;
+    const Tower* first = find(a);
+    const Tower* second = find(b);
+    if (!first || !second || !first->alive() || !second->alive()) return false;
+    TowerKind result = TowerKind::None;
+    return findMerge(first->kind(), second->kind(), result);
+}
+
+bool TowerManager::tryMerge(Map& map, const Cell& a, const Cell& b,
+                            GameState& state, Effects& effects) {
+    if (!a.valid() || !b.valid()) return false;
+    if (!adjacent(a, b)) {
+        state.toast(L"合体需要两个四邻的格子");
+        return false;
+    }
+
+    Tower* first = find(a);
+    Tower* second = find(b);
+    if (!first || !second) {
+        state.toast(L"请在两个相邻的塔之间合体");
+        return false;
+    }
+
+    TowerKind result = TowerKind::None;
+    const MergeRecipe* recipe = nullptr;
+    if (!findMerge(first->kind(), second->kind(), result, &recipe)) {
+        state.toast(L"这两个字没有合体配方");
+        return false;
+    }
+
+    const Vec2 pos = map.cellCenter(a);
+    const std::wstring formulaText =
+        recipe ? recipeFormula(*recipe) : L"合体成功";
+    state.score += 80 + state.waveNo * 5;
+    state.merges += 1;
+
+    removeTowerAt(a, map, true);
+    removeTowerAt(b, map, true);
+    Tower* merged = addTower(map, result, a);
+    merged->onMergeBirth();
+    state.selectedCell = a;
+    state.buildKind = TowerKind::None;
+
+    state.mergeBanner = formulaText + L"　合体成功";
+    state.mergeBannerTimer = 2.8f;
+    state.toast(L"获得 " + towerName(result));
+    effects.mergeBurst(pos);
+    effects.screenShake(2.2f, 0.22f);
+    return true;
+}
+
+Tower* TowerManager::find(const Cell& cell) {
+    for (auto& tower : towers_) {
+        if (tower && tower->cell() == cell) return tower.get();
+    }
+    return nullptr;
+}
+
+const Tower* TowerManager::find(const Cell& cell) const {
+    for (const auto& tower : towers_) {
+        if (tower && tower->cell() == cell) return tower.get();
+    }
+    return nullptr;
+}
+
+Tower* TowerManager::nearestTaunt(const Vec2& point, float maxDistance) const {
+    Tower* best = nullptr;
+    float bestDist = maxDistance;
+    for (const auto& tower : towers_) {
+        if (!tower || !tower->alive() || !tower->isTaunt()) continue;
+        const Vec2 pos{config::kMapX + (tower->cell().c + 0.5f) * config::kCell,
+                       config::kMapY + (tower->cell().r + 0.5f) * config::kCell};
+        const float d = distance(point, pos);
+        if (d < bestDist) {
+            bestDist = d;
+            best = tower.get();
+        }
+    }
+    return best;
+}
+
+void TowerManager::removeTowerAt(const Cell& cell, Map& map,
+                                 bool releaseCell) {
+    const auto it = std::find_if(
+        towers_.begin(), towers_.end(),
+        [&cell](const std::unique_ptr<Tower>& tower) {
+            return tower && tower->cell() == cell;
+        });
+    if (it == towers_.end()) return;
+    if (releaseCell) map.occupy(cell, false);
+    towers_.erase(it);
+}
+
+float TowerManager::auraMultiplierFor(const Tower& tower, const Map& map) const {
+    float bonus = 0.0f;
+    const Vec2 center = tower.center(map);
+
+    for (const auto& other : towers_) {
+        if (!other || !other->alive() || !other->isAura()) continue;
+        const auto& s = other->stats();
+        if (s.globalAura) {
+            bonus += s.auraBonus;
+        } else if (distance(center, other->center(map)) <= s.rangeCells *
+                                                               config::kCell) {
+            bonus += s.auraBonus;
+        }
+    }
+    return std::min(2.6f, 1.0f + bonus);
+}
+
+int TowerManager::bestTarget(const Tower& tower,
+                             const MonsterManager& monsters) const {
+    const float range = tower.stats().rangeCells * config::kCell;
+    if (range <= 0.0f) return -1;
+    const Vec2 pos{
+        config::kMapX + (tower.cell().c + 0.5f) * config::kCell,
+        config::kMapY + (tower.cell().r + 0.5f) * config::kCell};
+    const Monster* target = monsters.bestTargetInRange(pos, range);
+    return target ? target->id() : -1;
+}
+
+void TowerManager::fire(Tower& tower, MonsterManager& monsters, const Map& map,
+                        GameState& state, Effects& effects) {
+    const auto& s = tower.stats();
+    if (s.damage <= 0.0f || s.aura) return;
+
+    const int targetId = bestTarget(tower, monsters);
+    if (targetId < 0) return;
+    const Monster* target = monsters.find(targetId);
+    if (!target || !target->alive()) return;
+
+    tower.onAttack();
+    tower.setCooldown(s.interval);
+
+    if (s.chain) {
+        fireBeam(tower, targetId, monsters, map, state, effects);
+        return;
+    }
+
+    const float aura = auraMultiplierFor(tower, map);
+    const float bonus = towerBonus(tower.kind(), target->kind());
+    const float damage = s.damage * aura * bonus;
+
+    Projectile p;
+    p.kind = tower.kind();
+    p.targetId = targetId;
+    p.pos = tower.center(map);
+    p.prev = p.pos;
+    p.targetPos = target->position();
+    p.speed = projectileSpeed(tower.kind());
+    p.damage = damage;
+    p.splashPx = s.splashCells * config::kCell;
+    p.slowPercent = s.slowPercent;
+    p.slowDuration = s.slowDuration;
+    p.stunDuration = s.stunDuration;
+    p.critical = bonus > 1.05f;
+    p.maxLife = 2.4f;
+    projectiles_.push_back(p);
+
+    // 塔口的细小后坐力粒子
+    const Vec2 dir = (target->position() - p.pos).normalized();
+    effects.beam(p.pos + dir * 8.0f, p.pos + dir * 16.0f,
+                withAlpha(towerColor(tower.kind()), 0.55f), 1.5f, 0.05f);
+}
+
+void TowerManager::fireBeam(Tower& tower, int primaryId,
+                            MonsterManager& monsters, const Map& map,
+                            GameState& state, Effects& effects) {
+    const auto& s = tower.stats();
+    const Monster* primary = monsters.find(primaryId);
+    if (!primary || !primary->alive()) return;
+
+    const float aura = auraMultiplierFor(tower, map);
+    const Vec2 origin = tower.center(map);
+    Vec2 previous = origin;
+    std::vector<int> hitIds;
+
+    const Monster* current = primary;
+    for (int link = 0; link < 3 && current; ++link) {
+        const bool first = (link == 0);
+        const float bonus = towerBonus(tower.kind(), current->kind());
+        const float falloff = first ? 1.0f
+                                   : static_cast<float>(std::pow(0.68f, link));
+        const float damage = s.damage * aura * bonus * falloff;
+        const bool critical = bonus > 1.05f;
+
+        effects.beam(previous, current->position(),
+                     withAlpha(towerColor(tower.kind()), 0.95f),
+                     first ? 3.0f : 1.6f, 0.24f);
+        effects.impact(current->position(), towerColor(tower.kind()),
+                       current->radius() * 0.7f);
+        monsters.damage(current->id(), damage, tower.kind(), critical, effects,
+                        state);
+
+        previous = current->position();
+        hitIds.push_back(current->id());
+
+        // 连锁：找离上一目标最近、且没被打过的怪
+        const Monster* next = nullptr;
+        float best = 150.0f;
+        for (const auto& candidate : monsters.monsters()) {
+            if (!candidate.alive()) continue;
+            if (std::find(hitIds.begin(), hitIds.end(), candidate.id()) !=
+                hitIds.end()) {
+                continue;
+            }
+            const float d = distance(previous, candidate.position());
+            if (d < best) {
+                best = d;
+                next = &candidate;
+            }
+        }
+        current = next;
+    }
+}
+
+void TowerManager::update(float dt, Map& map, MonsterManager& monsters,
+                          GameState& state, Effects& effects) {
+    time_ += dt;
+    for (auto& tower : towers_) {
+        if (!tower || !tower->alive()) continue;
+        tower->tickCooldown(dt);
+        tower->updateVisual(dt);
+
+        if (tower->cooldown() > 0.0f || tower->isAura()) continue;
+        fire(*tower, monsters, map, state, effects);
+    }
+
+    updateUtility(dt, map, monsters, state, effects);
+    updateProjectiles(dt, monsters, state, effects);
+
+    // 光束只保留 0.22 秒；Effects 已单独绘制，这里清掉占位数据即可。
+    for (auto& beam : beams_) beam.life -= dt;
+    beams_.erase(std::remove_if(beams_.begin(), beams_.end(),
+                                [](const Beam& b) { return b.life <= 0.0f; }),
+                 beams_.end());
+}
+
+void TowerManager::updateUtility(float dt, Map& map, MonsterManager& monsters,
+                                 GameState& state, Effects& effects) {
+    float pointsPerSecond = 0.0f;
+    Vec2 generatorPos{};
+    bool hasGenerator = false;
+
+    for (auto& tower : towers_) {
+        if (!tower || !tower->alive()) continue;
+        const auto& s = tower->stats();
+
+        if (s.generatesPoints) {
+            pointsPerSecond += s.pointsPerSecond;
+            if (!hasGenerator) {
+                generatorPos = tower->center(map);
+                hasGenerator = true;
+            }
+        }
+
+        if (s.taunt) {
+            tower->setUtilityTimer(tower->utilityTimer() + dt);
+        }
+
+        // 体测塔：周期性给身边怪物挂减速，是“肉盾”的存在感。
+        if (tower->kind() == TowerKind::Physique) {
+            if (tower->utilityTimer() >= 1.6f) {
+                tower->setUtilityTimer(0.0f);
+                const Vec2 pos = tower->center(map);
+                monsters.applySlowArea(pos, config::kCell * 1.35f, 0.24f, 0.95f);
+                effects.ring(pos, config::kCell * 0.4f, config::kCell * 1.35f,
+                             withAlpha(towerColor(tower->kind()), 0.24f), 0.5f,
+                             1.2f);
+            }
+        }
+
+        // 体测·合体塔：每 5 秒定身周围怪物，给输出塔创造窗口。
+        if (tower->kind() == TowerKind::Fitness) {
+            if (tower->utilityTimer() >= 5.0f) {
+                tower->setUtilityTimer(0.0f);
+                const Vec2 pos = tower->center(map);
+                monsters.stunArea(pos, config::kCell * 1.9f, 0.6f);
+                effects.ring(pos, config::kCell * 0.5f, config::kCell * 1.9f,
+                             withAlpha(theme::kGold, 0.65f), 0.55f, 2.0f);
+                effects.floatingText({pos.x, pos.y - 35.0f}, L"定身",
+                                     theme::kGoldDeep, 13.0f, 24.0f);
+            }
+        }
+    }
+
+    if (pointsPerSecond > 0.0f) {
+        inspirationAccum_ += pointsPerSecond * dt;
+        int gained = 0;
+        while (inspirationAccum_ >= 1.0f) {
+            inspirationAccum_ -= 1.0f;
+            ++gained;
+        }
+        if (gained > 0) {
+            state.points += gained;
+            if (hasGenerator) {
+                effects.floatingText({generatorPos.x, generatorPos.y - 36.0f},
+                                     L"+" + std::to_wstring(gained) + L" 灵感",
+                                     theme::kGoldDeep, 11.0f, 22.0f);
+            }
+        }
+    }
+}
+
+void TowerManager::updateProjectiles(float dt, MonsterManager& monsters,
+                                     GameState& state, Effects& effects) {
+    for (auto& p : projectiles_) {
+        if (!p.active) continue;
+        p.life += dt;
+        p.prev = p.pos;
+
+        const Monster* target = monsters.find(p.targetId);
+        if (target && target->alive()) {
+            p.targetPos = target->position();
+        }
+
+        const Vec2 delta = p.targetPos - p.pos;
+        const float dist = delta.length();
+        const float step = p.speed * dt;
+
+        if (dist <= std::max(step, config::kProjectileHit) ||
+            p.life >= p.maxLife) {
+            p.pos = dist <= step ? p.targetPos : p.pos;
+            p.active = false;
+
+            // 直伤优先给目标；范围伤害由 damageArea 一并处理。
+            monsters.damageArea(p.pos, p.splashPx, p.damage, p.kind,
+                                p.targetId, p.critical, effects, state);
+
+            if (p.slowPercent > 0.0f) {
+                if (p.kind == TowerKind::Translation) {
+                    monsters.applySlowArea(p.pos, config::kCell * 0.9f,
+                                           p.slowPercent, p.slowDuration);
+                } else {
+                    monsters.applySlow(p.targetId, p.slowPercent,
+                                       p.slowDuration);
+                }
+            }
+            if (p.stunDuration > 0.0f) {
+                monsters.applyStun(p.targetId, p.stunDuration);
+            }
+
+            const float radius = p.splashPx > 0.0f
+                                     ? p.splashPx * 0.6f
+                                     : config::kCell * 0.22f;
+            effects.impact(p.pos, towerColor(p.kind), radius);
+            if (p.kind == TowerKind::RealQuestion) {
+                effects.screenShake(2.2f, 0.18f);
+            }
+        } else {
+            p.pos += delta / std::max(0.001f, dist) * std::min(step, dist);
+        }
+    }
+
+    projectiles_.erase(
+        std::remove_if(projectiles_.begin(), projectiles_.end(),
+                       [](const Projectile& p) { return !p.active; }),
+        projectiles_.end());
+}
+
+void TowerManager::damageTowerAt(Map& map, const Cell& cell, int amount,
+                                 GameState& state, Effects& effects) {
+    Tower* tower = find(cell);
+    if (!tower || !tower->alive()) return;
+
+    tower->takeDamage(amount);
+    const Vec2 pos = tower->center(map);
+    effects.floatingText({pos.x, pos.y - 24.0f}, L"-" + std::to_wstring(amount),
+                         theme::kRedDeep, 13.0f, 26.0f);
+    effects.burst(pos, theme::kRed, 7, 65.0f);
+
+    if (!tower->alive()) {
+        const std::wstring name = tower->name();
+        if (state.selectedCell == cell) state.selectedCell = {-1, -1};
+        removeTowerAt(cell, map, true);
+        effects.ring(pos, 8.0f, 50.0f, withAlpha(theme::kRed, 0.8f), 0.5f, 2.0f);
+        effects.burst(pos, theme::kRedDeep, 16, 115.0f);
+        state.toast(name + L" 被挂科冲击拆毁！", 2.2f);
+    }
+}
+
+} // namespace cwd

@@ -1,0 +1,134 @@
+// =============================================================================
+//  GameState.h  ·  四人共享的唯一数据源
+//  ---------------------------------------------------------------------------
+//  PPT 里 D 模块的核心观点：
+//      · 状态只有一个 Phase，同一时刻不可能“又赢又输”；
+//      · UI 只接收 const GameState&，不反向修改规则；
+//      · 胜负只在 Game::update() 的 checkEnd() 里判一次；
+//      · remain 是派生量：未刷出 + 场上存活，每帧重算，不手工维护。
+// =============================================================================
+#pragma once
+
+#include "../core/Config.h"
+#include "../core/Types.h"
+
+#include <string>
+
+namespace cwd {
+
+struct GameState {
+    // ---- 流程 ---------------------------------------------------------------
+    Phase phase = Phase::Ready;
+    int   waveNo = 0;                 // 当前波次，1..5；准备阶段也显示下一波
+    int   totalWaves = config::kTotalWaves;
+    bool  allWavesCleared = false;    // 第 5 波清空后由 WaveManager 置位
+
+    // ---- 资源 ---------------------------------------------------------------
+    int   hp = config::kStartHP;
+    int   maxHp = config::kStartHP;
+    int   points = config::kStartPoints;
+    int   score = 0;
+
+    // ---- 波次派生信息（D 负责算，UI 只显示） -------------------------------
+    int   remain = 0;                 // 未刷出 + 场上存活
+    int   spawned = 0;
+    int   quota = 0;
+    float prepTimer = 0.0f;
+    bool  inPrep = true;
+
+    // ---- BOSS 血条 ----------------------------------------------------------
+    bool  bossAlive = false;
+    float bossHp = 0.0f;
+    float bossMaxHp = 0.0f;
+
+    // ---- 交互临时状态 -------------------------------------------------------
+    TowerKind buildKind = TowerKind::None; // 当前选中的建造卡
+    Cell  hoverCell{-1, -1};
+    Cell  selectedCell{-1, -1};
+    bool  pointerOnMap = false;
+    bool  helpOpen = false;
+
+    // ---- 提示 / 动效文字 ----------------------------------------------------
+    std::wstring notice;
+    float        noticeTimer = 0.0f;
+    std::wstring waveBanner;
+    float        waveBannerTimer = 0.0f;
+    std::wstring mergeBanner;
+    float        mergeBannerTimer = 0.0f;
+
+    // ---- 结算统计 -----------------------------------------------------------
+    int   kills = 0;
+    int   built = 0;
+    int   merges = 0;
+    int   eliteKills = 0;
+    int   bossKills = 0;
+    float damageDealt = 0.0f;
+    float elapsed = 0.0f;
+
+    // -------------------------------------------------------------------------
+    // 开局 / 重开
+    // -------------------------------------------------------------------------
+    void reset() {
+        phase = Phase::Ready;
+        waveNo = 0;
+        totalWaves = config::kTotalWaves;
+        allWavesCleared = false;
+
+        hp = config::kStartHP;
+        maxHp = config::kStartHP;
+        points = config::kStartPoints;
+        score = 0;
+
+        remain = 0;
+        spawned = 0;
+        quota = 0;
+        prepTimer = 0.0f;
+        inPrep = true;
+
+        bossAlive = false;
+        bossHp = 0.0f;
+        bossMaxHp = 0.0f;
+
+        buildKind = TowerKind::None;
+        hoverCell = {-1, -1};
+        selectedCell = {-1, -1};
+        pointerOnMap = false;
+        helpOpen = false;
+
+        notice.clear();
+        noticeTimer = 0.0f;
+        waveBanner.clear();
+        waveBannerTimer = 0.0f;
+        mergeBanner.clear();
+        mergeBannerTimer = 0.0f;
+
+        kills = 0;
+        built = 0;
+        merges = 0;
+        eliteKills = 0;
+        bossKills = 0;
+        damageDealt = 0.0f;
+        elapsed = 0.0f;
+    }
+
+    // 显示一个小提示（不覆盖更长的重要提示）
+    void toast(const std::wstring& text, float seconds = 2.2f) {
+        notice = text;
+        noticeTimer = seconds;
+    }
+
+    // 大号波次横幅
+    void showBanner(const std::wstring& text, float seconds = 2.4f) {
+        waveBanner = text;
+        waveBannerTimer = seconds;
+    }
+
+    bool isRunning() const { return phase == Phase::Running; }
+    bool isFinished() const { return phase == Phase::Won || phase == Phase::Lost; }
+
+    float hpRatio() const {
+        return maxHp > 0 ? static_cast<float>(hp) / static_cast<float>(maxHp) : 0.0f;
+    }
+};
+
+} // namespace cwd

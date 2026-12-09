@@ -1,0 +1,250 @@
+// =============================================================================
+//  Monster.cpp  ·  怪物数值与状态
+// =============================================================================
+#include "Monster.h"
+
+#include "../core/Theme.h"
+
+#include <algorithm>
+#include <array>
+
+namespace cwd {
+namespace {
+
+constexpr int kMonsterCount = 4;
+
+int indexOf(MonsterKind kind) {
+    return static_cast<int>(kind);
+}
+
+std::array<MonsterStats, kMonsterCount> buildMonsters() {
+    std::array<MonsterStats, kMonsterCount> table{};
+
+    {
+        auto& s = table[indexOf(MonsterKind::Procrastinator)];
+        s.kind = MonsterKind::Procrastinator;
+        s.glyph = L"拖";
+        s.name = L"拖延怪";
+        s.tag = L"数量多 · 中等速度";
+        s.description = L"“再玩五分钟。”——然后天就亮了。数量最多，容易堆在拐角。";
+        s.hp = 58.0f;
+        s.speed = 52.0f;
+        s.leakDamage = 6;
+        s.bounty = 8;
+        s.radius = 15.0f;
+        s.color = 0xFFA97649;
+        s.wash = 0xFFF5E8D6;
+    }
+
+    {
+        auto& s = table[indexOf(MonsterKind::Sleepy)];
+        s.kind = MonsterKind::Sleepy;
+        s.glyph = L"困";
+        s.name = L"瞌睡怪";
+        s.tag = L"血厚 · 走得慢";
+        s.description = L"眼皮有千斤重，血条也有千斤重。用高数塔点它，克制伤害 +35%。";
+        s.hp = 145.0f;
+        s.speed = 30.0f;
+        s.leakDamage = 10;
+        s.bounty = 13;
+        s.radius = 18.0f;
+        s.slowResist = 0.10f;
+        s.color = 0xFF8879A6;
+        s.wash = 0xFFEEE8F6;
+    }
+
+    {
+        auto& s = table[indexOf(MonsterKind::Forgetful)];
+        s.kind = MonsterKind::Forgetful;
+        s.glyph = L"忘";
+        s.name = L"失忆怪";
+        s.tag = L"净化 · 克控制";
+        s.description = L"每 2.8 秒清空自身减速/眩晕。别只靠英语塔，输出也要跟上。";
+        s.hp = 95.0f;
+        s.speed = 45.0f;
+        s.leakDamage = 8;
+        s.bounty = 12;
+        s.radius = 16.0f;
+        s.slowResist = 0.20f;
+        s.stunResist = 0.20f;
+        s.color = 0xFF66879C;
+        s.wash = 0xFFE5EFF4;
+    }
+
+    {
+        auto& s = table[indexOf(MonsterKind::Boss)];
+        s.kind = MonsterKind::Boss;
+        s.glyph = L"挂";
+        s.name = L"挂科 BOSS";
+        s.tag = L"终极 · 会拆塔";
+        s.description = L"超高血量，每 6 秒发动“挂科冲击”攻击附近塔。体测塔能替队友吃伤害。";
+        s.hp = 2400.0f;
+        s.speed = 24.0f;
+        s.leakDamage = 40;
+        s.bounty = 140;
+        s.radius = 27.0f;
+        s.slowResist = 0.40f;
+        s.stunResist = 0.70f;
+        s.color = 0xFFA8443A;
+        s.wash = 0xFFF6E1DC;
+    }
+
+    return table;
+}
+
+const std::array<MonsterStats, kMonsterCount>& table() {
+    static const std::array<MonsterStats, kMonsterCount> data = buildMonsters();
+    return data;
+}
+
+} // namespace
+
+const MonsterStats& monsterStats(MonsterKind kind) {
+    const int index = indexOf(kind);
+    if (index < 0 || index >= kMonsterCount) return table()[0];
+    return table()[index];
+}
+
+const std::vector<MonsterKind>& monsterKinds() {
+    static const std::vector<MonsterKind> kinds = {
+        MonsterKind::Procrastinator, MonsterKind::Sleepy,
+        MonsterKind::Forgetful, MonsterKind::Boss
+    };
+    return kinds;
+}
+
+const MonsterCodexEntry& monsterCodex(MonsterKind kind) {
+    static const std::array<MonsterCodexEntry, kMonsterCount> codex = {{
+        {L"数量多，容易在拐角堆成一堵墙",
+         L"题塔 AOE / 码塔连击",
+         L"别只造单体，拐角处放一座题塔能一次清一串。"},
+        {L"血厚、走得慢，会周期性犯困停下",
+         L"数塔克制，伤害 +35%",
+         L"它停下时是集中输出的窗口，别浪费。"},
+        {L"每 2.8 秒净化减速/眩晕",
+         L"码塔、题塔直接压血",
+         L"英语塔只能拖它一小会儿，输出要跟上。"},
+        {L"半血狂暴，会拆塔、召唤补考大军",
+         L"体塔嘲讽 + 题塔爆发",
+         L"看到红环就准备卖塔换位，别让 BOSS 贴脸。"}
+    }};
+    const int index = indexOf(kind);
+    if (index < 0 || index >= kMonsterCount) return codex[0];
+    return codex[index];
+}
+
+Monster::Monster(int id, MonsterKind kind, float hpScale, float speedScale)
+    : id_(id), kind_(kind) {
+    const auto& s = stats();
+    maxHp_ = s.hp * hpScale;
+    hp_ = maxHp_;
+    speed_ = s.speed * speedScale;
+    bobPhase_ = static_cast<float>(id % 17) * 0.37f;
+    pathProgress_ = 0.0f;
+    attackTimer_ = isBoss() ? 4.5f : 0.0f;
+    abilityTimer_ = 2.4f + static_cast<float>(id % 5) * 0.55f;
+}
+
+void Monster::promoteElite() {
+    if (isBoss() || elite_) return;
+    elite_ = true;
+    maxHp_ *= 1.45f;
+    hp_ = maxHp_;
+    speed_ *= 1.06f;
+    shieldMax_ = maxHp_ * 0.20f;
+    shield_ = shieldMax_;
+    abilityTimer_ = 1.6f;
+}
+
+void Monster::takeDamage(float amount) {
+    if (!alive()) return;
+    float incoming = std::max(0.0f, amount);
+    if (shield_ > 0.0f) {
+        const float absorbed = std::min(shield_, incoming);
+        shield_ -= absorbed;
+        incoming -= absorbed;
+        shieldFlash_ = 0.28f;
+    }
+    hp_ -= incoming;
+    flash_ = 0.18f;
+    if (hp_ <= 0.0f) {
+        hp_ = 0.0f;
+        dead_ = true;
+    }
+}
+
+void Monster::applySlow(float percent, float duration) {
+    if (!alive() || duration <= 0.0f) return;
+    percent *= (1.0f - stats().slowResist);
+    if (percent <= 0.001f) return;
+    // 取更强的减速；如果新的更弱，只延长一点时间，避免叠成永久定身。
+    if (percent >= slowPercent_ - 0.001f) {
+        slowPercent_ = std::min(0.85f, percent);
+        slowTimer_ = std::max(slowTimer_, duration);
+    } else {
+        slowTimer_ = std::max(slowTimer_, duration * 0.55f);
+    }
+}
+
+void Monster::applyStun(float duration) {
+    if (!alive() || duration <= 0.0f) return;
+    const float actual = duration * (1.0f - stats().stunResist);
+    stunTimer_ = std::max(stunTimer_, actual);
+}
+
+void Monster::cleanse() {
+    if (!alive()) return;
+    slowPercent_ = 0.0f;
+    slowTimer_ = 0.0f;
+    stunTimer_ = 0.0f;
+    purgeFlash_ = 0.65f;
+}
+
+void Monster::tickStatus(float dt) {
+    if (slowTimer_ > 0.0f) {
+        slowTimer_ -= dt;
+        if (slowTimer_ <= 0.0f) {
+            slowTimer_ = 0.0f;
+            slowPercent_ = 0.0f;
+        }
+    }
+    if (stunTimer_ > 0.0f) {
+        stunTimer_ = std::max(0.0f, stunTimer_ - dt);
+    }
+    if (shieldFlash_ > 0.0f) {
+        shieldFlash_ = std::max(0.0f, shieldFlash_ - dt);
+    }
+    if (spawnTimer_ > 0.0f) {
+        spawnTimer_ = std::max(0.0f, spawnTimer_ - dt);
+    }
+
+    // 瞌睡怪走两步就犯困：短暂停住，给玩家一个“集中输出”的窗口。
+    if (kind_ == MonsterKind::Sleepy && !isBoss()) {
+        if (sleepTimer_ > 0.0f) {
+            sleepTimer_ = std::max(0.0f, sleepTimer_ - dt);
+        } else {
+            abilityTimer_ -= dt;
+            if (abilityTimer_ <= 0.0f) {
+                sleepTimer_ = 1.15f;
+                abilityTimer_ = 5.4f + static_cast<float>(id_ % 4) * 0.65f;
+            }
+        }
+    }
+
+    // 挂科 BOSS 半血狂暴：速度提升，泄漏伤害增加，并持续红脉冲。
+    if (isBoss()) {
+        enragePulse_ += dt;
+        if (!enraged_ && hpRatio() <= 0.40f) {
+            enraged_ = true;
+            speed_ *= 1.35f;
+            enragePulse_ = 0.0f;
+        }
+    }
+}
+
+void Monster::tickVisual(float dt) {
+    if (flash_ > 0.0f) flash_ = std::max(0.0f, flash_ - dt * 4.5f);
+    if (purgeFlash_ > 0.0f) purgeFlash_ = std::max(0.0f, purgeFlash_ - dt);
+}
+
+} // namespace cwd

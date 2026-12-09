@@ -1,0 +1,46 @@
+// =============================================================================
+//  MapRenderer.h  ·  地图美术（A 模块）
+//  ---------------------------------------------------------------------------
+//  把 Map 的数据画成“黄白校园风”的考场：
+//      细网格纸、草地、赭金道路、虚线路径、入口章、右下角答卷。
+//  这里只读取 Map，不修改任何占位/路径数据。
+// =============================================================================
+#pragma once
+
+#include "../core/Map.h"
+#include "../core/Renderer.h"
+
+namespace cwd {
+
+struct MapPreview {
+    bool active = false;
+    Cell cell{-1, -1};
+    float rangePx = 0.0f;
+    bool valid = false;
+    std::uint32_t color = 0xFFC6A14A;
+    bool mergeMode = false;
+};
+
+class MapRenderer {
+public:
+    void invalidate() { cacheReady_ = false; }
+
+    void draw(Renderer& renderer, const Map& map, float time,
+              const MapPreview* preview = nullptr);
+
+private:
+    void drawPaper(Renderer& renderer, const Map& map, float time);
+    void drawGrid(Renderer& renderer, const Map& map);
+    void drawCampusDecor(Renderer& renderer, const Map& map, float time);
+    void drawRoad(Renderer& renderer, const Map& map, float time);
+    void drawEntry(Renderer& renderer, const Map& map, float time);
+    void drawAnswerSheet(Renderer& renderer, const Map& map, float time);
+    void drawPreview(Renderer& renderer, const Map& map,
+                     const MapPreview& preview, float time);
+    void drawCornerMarks(Renderer& renderer, const Map& map);
+
+    Renderer cache_;
+    bool cacheReady_ = false;
+};
+
+} // namespace cwd
