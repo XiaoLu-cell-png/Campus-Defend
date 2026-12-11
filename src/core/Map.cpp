@@ -111,69 +111,85 @@ void Map::buildPath() {
     waypoints_.clear();
     pathPoints_.clear();
     cumulative_.clear();
+    pathLength_.clear();
 
-    // PPT 第 3 页的路径：上→下→右→下→右→下，终点是右下角答卷。
+    // 两条进攻路线，共享右下角答卷终点：
+    //   0 号主路 —— 上方入口，先下、右拐、再下，从上方进入答卷；
+    //   1 号侧路 —— 左方入口，中段横插，从左侧汇入同一答卷。
     waypoints_ = {
-        {0, 2},
-        {2, 2},
-        {2, 7},
-        {5, 7},
-        {5, 12},
-        {8, 12}
+        {{0, 2}, {2, 2}, {2, 7}, {5, 7}, {5, 12}, {8, 12}},
+        {{3, 0}, {3, 4}, {6, 4}, {6, 9}, {8, 9}, {8, 12}}
     };
 
-    for (std::size_t i = 0; i + 1 < waypoints_.size(); ++i) {
-        addSegment(waypoints_[i], waypoints_[i + 1]);
-    }
-    tiles_[kEndCell.r][kEndCell.c] = TileType::End;
+    const std::size_t routes = waypoints_.size();
+    pathPoints_.assign(routes, {});
+    cumulative_.assign(routes, {});
+    pathLength_.assign(routes, 0.0f);
 
-    // 路径采样点：从地图上边缘外进入，保证怪物是“走进来”的。
-    const Vec2 first = cellCenter(waypoints_.front());
-    pathPoints_.push_back({first.x, config::kMapY - 30.0f});
-    for (const auto& wp : waypoints_) {
-        const Vec2 p = cellCenter(wp);
-        if (pathPoints_.empty() || distanceSq(pathPoints_.back(), p) > 0.01f) {
-            pathPoints_.push_back(p);
+    for (std::size_t route = 0; route < routes; ++route) {
+        // 铺路：把每个线段经过的格子标记成道路（终点格跳过）。
+        for (std::size_t i = 0; i + 1 < waypoints_[route].size(); ++i) {
+            addSegment(waypoints_[route][i], waypoints_[route][i + 1]);
         }
+
+        // 采样点：从地图外“走进来”，保证怪物是逐步出现的。
+        auto& pts = pathPoints_[route];
+        const Vec2 first = cellCenter(waypoints_[route].front());
+        if (route == 0) {
+            pts.push_back({first.x, config::kMapY - 30.0f});
+        } else {
+            pts.push_back({config::kMapX - 30.0f, first.y});
+        }
+        for (const auto& wp : waypoints_[route]) {
+            const Vec2 p = cellCenter(wp);
+            if (pts.empty() || distanceSq(pts.back(), p) > 0.01f) {
+                pts.push_back(p);
+            }
+        }
+
+        auto& cum = cumulative_[route];
+        cum.resize(pts.size(), 0.0f);
+        for (std::size_t i = 1; i < pts.size(); ++i) {
+            cum[i] = cum[i - 1] + distance(pts[i - 1], pts[i]);
+        }
+        pathLength_[route] = cum.empty() ? 0.0f : cum.back();
     }
 
-    cumulative_.resize(pathPoints_.size(), 0.0f);
-    for (std::size_t i = 1; i < pathPoints_.size(); ++i) {
-        cumulative_[i] = cumulative_[i - 1] +
-                         distance(pathPoints_[i - 1], pathPoints_[i]);
-    }
-    pathLength_ = cumulative_.empty() ? 0.0f : cumulative_.back();
+    tiles_[kEndCell.r][kEndCell.c] = TileType::End;
 }
 
-Vec2 Map::pointAtDistance(float d) const {
-    if (pathPoints_.empty()) return {config::kMapX, config::kMapY};
-    if (d <= 0.0f) return pathPoints_.front();
-    if (d >= pathLength_) return pathPoints_.back();
+Vec2 Map::pointAtDistance(int route, float d) const {
+    const auto& pts = pathPoints_[route];
+    const auto& cum = cumulative_[route];
+    if (pts.empty()) return {config::kMapX, config::kMapY};
+    if (d <= 0.0f) return pts.front();
+    if (d >= pathLength_[route]) return pts.back();
 
     // cumulative_ 单调递增，二分找到所在线段。
-    const auto it = std::upper_bound(cumulative_.begin(), cumulative_.end(), d);
+    const auto it = std::upper_bound(cum.begin(), cum.end(), d);
     const std::size_t index = static_cast<std::size_t>(
-        std::max<std::ptrdiff_t>(1, it - cumulative_.begin()));
-    const std::size_t i = std::min(index, pathPoints_.size() - 1);
-    const float segStart = cumulative_[i - 1];
-    const float segLen = cumulative_[i] - segStart;
+        std::max<std::ptrdiff_t>(1, it - cum.begin()));
+    const std::size_t i = std::min(index, pts.size() - 1);
+    const float segStart = cum[i - 1];
+    const float segLen = cum[i] - segStart;
     const float t = segLen > 0.0001f ? (d - segStart) / segLen : 0.0f;
-    return lerp(pathPoints_[i - 1], pathPoints_[i], t);
+    return lerp(pts[i - 1], pts[i], t);
 }
 
-Vec2 Map::headingAtDistance(float d) const {
-    if (pathPoints_.size() < 2) return {0.0f, 1.0f};
-    if (d <= 0.0f) return (pathPoints_[1] - pathPoints_[0]).normalized();
-    if (d >= pathLength_) {
-        return (pathPoints_.back() - pathPoints_[pathPoints_.size() - 2])
-            .normalized();
+Vec2 Map::headingAtDistance(int route, float d) const {
+    const auto& pts = pathPoints_[route];
+    const auto& cum = cumulative_[route];
+    if (pts.size() < 2) return {0.0f, 1.0f};
+    if (d <= 0.0f) return (pts[1] - pts[0]).normalized();
+    if (d >= pathLength_[route]) {
+        return (pts.back() - pts[pts.size() - 2]).normalized();
     }
 
-    const auto it = std::upper_bound(cumulative_.begin(), cumulative_.end(), d);
+    const auto it = std::upper_bound(cum.begin(), cum.end(), d);
     const std::size_t index = static_cast<std::size_t>(
-        std::max<std::ptrdiff_t>(1, it - cumulative_.begin()));
-    const std::size_t i = std::min(index, pathPoints_.size() - 1);
-    return (pathPoints_[i] - pathPoints_[i - 1]).normalized();
+        std::max<std::ptrdiff_t>(1, it - cum.begin()));
+    const std::size_t i = std::min(index, pts.size() - 1);
+    return (pts[i] - pts[i - 1]).normalized();
 }
 
 int Map::distanceToRoad(const Cell& cell) const {

@@ -106,7 +106,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
     const int workW = workArea.right - workArea.left;
     const int workH = workArea.bottom - workArea.top;
 
-    int clientW = 1440;
+    int clientW = 1920;
     int clientH = clientW * 9 / 16;
     if (clientW > workW - 80) {
         clientW = workW - 80;

@@ -39,6 +39,7 @@ public:
 private:
     void resetSession(bool startImmediately);
     void startGame();
+    void startEndless();
     void update(float dt);
     void render();
     void handleInput();
@@ -74,6 +75,8 @@ private:
     bool prevEsc_ = false;
     bool prevEnter_ = false;
     bool prevF3_ = false;
+    bool prevF4_ = false;
+    bool prevF_ = false;
 
     // 性能观测（F3 开关）：正常游戏不显示，答辩时可现场展示刷新率。
     bool showFps_ = false;

@@ -21,9 +21,11 @@ enum class UiAction {
     None,
     Start,
     Restart,
+    StartEndless,
     TogglePause,
     ToggleHelp,
     SkipPrep,
+    ToggleSpeed,
     SellSelected
 };
 

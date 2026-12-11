@@ -27,10 +27,10 @@ std::array<MonsterStats, kMonsterCount> buildMonsters() {
         s.name = L"拖延怪";
         s.tag = L"数量多 · 中等速度";
         s.description = L"“再玩五分钟。”——然后天就亮了。数量最多，容易堆在拐角。";
-        s.hp = 58.0f;
+        s.hp = 80.0f;
         s.speed = 52.0f;
         s.leakDamage = 6;
-        s.bounty = 8;
+        s.bounty = 5;
         s.radius = 15.0f;
         s.color = 0xFFA97649;
         s.wash = 0xFFF5E8D6;
@@ -41,12 +41,12 @@ std::array<MonsterStats, kMonsterCount> buildMonsters() {
         s.kind = MonsterKind::Sleepy;
         s.glyph = L"困";
         s.name = L"瞌睡怪";
-        s.tag = L"血厚 · 走得慢";
-        s.description = L"眼皮有千斤重，血条也有千斤重。用高数塔点它，克制伤害 +35%。";
-        s.hp = 145.0f;
-        s.speed = 30.0f;
+        s.tag = L"血厚 · 拖慢塔攻速";
+        s.description = L"血厚，移动正常，但靠近它会拖慢周围塔的攻速。用高数塔点它，克制伤害 +35%。";
+        s.hp = 200.0f;
+        s.speed = 48.0f;
         s.leakDamage = 10;
-        s.bounty = 13;
+        s.bounty = 9;
         s.radius = 18.0f;
         s.slowResist = 0.10f;
         s.color = 0xFF8879A6;
@@ -58,15 +58,15 @@ std::array<MonsterStats, kMonsterCount> buildMonsters() {
         s.kind = MonsterKind::Forgetful;
         s.glyph = L"忘";
         s.name = L"失忆怪";
-        s.tag = L"净化 · 克控制";
-        s.description = L"每 2.8 秒清空自身减速/眩晕。别只靠英语塔，输出也要跟上。";
-        s.hp = 95.0f;
+        s.tag = L"净化光环 · 克控制";
+        s.description = L"自身免疫减速与眩晕，每 2.8 秒放出净化光环，清空周围所有怪的 debuff。别只靠英语塔。";
+        s.hp = 135.0f;
         s.speed = 45.0f;
         s.leakDamage = 8;
-        s.bounty = 12;
+        s.bounty = 8;
         s.radius = 16.0f;
-        s.slowResist = 0.20f;
-        s.stunResist = 0.20f;
+        s.slowResist = 1.0f;   // 免疫英语系的减速
+        s.stunResist = 1.0f;   // 免疫英语系的眩晕
         s.color = 0xFF66879C;
         s.wash = 0xFFE5EFF4;
     }
@@ -77,14 +77,14 @@ std::array<MonsterStats, kMonsterCount> buildMonsters() {
         s.glyph = L"挂";
         s.name = L"挂科 BOSS";
         s.tag = L"终极 · 会拆塔";
-        s.description = L"超高血量，每 6 秒发动“挂科冲击”攻击附近塔。体测塔能替队友吃伤害。";
-        s.hp = 2400.0f;
+        s.description = L"免疫减速与眩晕，超高血量，拥有瞌睡光环、净化、召唤等全部小 BOSS 能力，每 6 秒发动“挂科冲击”。";
+        s.hp = 5000.0f;
         s.speed = 24.0f;
         s.leakDamage = 40;
-        s.bounty = 140;
+        s.bounty = 110;
         s.radius = 27.0f;
-        s.slowResist = 0.40f;
-        s.stunResist = 0.70f;
+        s.slowResist = 1.0f;   // 免疫减速
+        s.stunResist = 1.0f;   // 免疫眩晕
         s.color = 0xFFA8443A;
         s.wash = 0xFFF6E1DC;
     }
@@ -118,14 +118,14 @@ const MonsterCodexEntry& monsterCodex(MonsterKind kind) {
         {L"数量多，容易在拐角堆成一堵墙",
          L"题塔 AOE / 码塔连击",
          L"别只造单体，拐角处放一座题塔能一次清一串。"},
-        {L"血厚、走得慢，会周期性犯困停下",
+        {L"血厚，靠近会拖慢周围塔攻速",
          L"数塔克制，伤害 +35%",
-         L"它停下时是集中输出的窗口，别浪费。"},
-        {L"每 2.8 秒净化减速/眩晕",
+         L"它路过时附近塔会“犯困”，优先点掉它保输出。"},
+        {L"自身免疫减速与眩晕，每 2.8 秒放净化光环清空周围怪 debuff",
          L"码塔、题塔直接压血",
-         L"英语塔只能拖它一小会儿，输出要跟上。"},
-        {L"半血狂暴，会拆塔、召唤补考大军",
-         L"体塔嘲讽 + 题塔爆发",
+         L"英语塔的减速和眩晕对它完全无效，输出要跟上。"},
+        {L"血量极厚，拥有瞌睡光环、净化、召唤等全部小 BOSS 能力，半血狂暴拆塔",
+         L"体测塔减伤 + 题塔爆发",
          L"看到红环就准备卖塔换位，别让 BOSS 贴脸。"}
     }};
     const int index = indexOf(kind);
@@ -133,8 +133,9 @@ const MonsterCodexEntry& monsterCodex(MonsterKind kind) {
     return codex[index];
 }
 
-Monster::Monster(int id, MonsterKind kind, float hpScale, float speedScale)
-    : id_(id), kind_(kind) {
+Monster::Monster(int id, MonsterKind kind, float hpScale, float speedScale,
+                 int route)
+    : id_(id), kind_(kind), route_(route) {
     const auto& s = stats();
     maxHp_ = s.hp * hpScale;
     hp_ = maxHp_;
@@ -154,6 +155,18 @@ void Monster::promoteElite() {
     shieldMax_ = maxHp_ * 0.20f;
     shield_ = shieldMax_;
     abilityTimer_ = 1.6f;
+}
+
+void Monster::promoteMiniBoss() {
+    if (miniBoss_ || isBoss()) return;
+    miniBoss_ = true;
+    maxHp_ *= 3.2f;
+    hp_ = maxHp_;
+    speed_ *= 1.15f;
+    shieldMax_ = maxHp_ * 0.25f;
+    shield_ = shieldMax_;
+    summonTimer_ = 3.0f;
+    attackTimer_ = 4.0f;  // 小 BOSS 也会间歇性攻击附近塔
 }
 
 void Monster::takeDamage(float amount) {
@@ -217,18 +230,8 @@ void Monster::tickStatus(float dt) {
     if (spawnTimer_ > 0.0f) {
         spawnTimer_ = std::max(0.0f, spawnTimer_ - dt);
     }
-
-    // 瞌睡怪走两步就犯困：短暂停住，给玩家一个“集中输出”的窗口。
-    if (kind_ == MonsterKind::Sleepy && !isBoss()) {
-        if (sleepTimer_ > 0.0f) {
-            sleepTimer_ = std::max(0.0f, sleepTimer_ - dt);
-        } else {
-            abilityTimer_ -= dt;
-            if (abilityTimer_ <= 0.0f) {
-                sleepTimer_ = 1.15f;
-                abilityTimer_ = 5.4f + static_cast<float>(id_ % 4) * 0.65f;
-            }
-        }
+    if (summonTimer_ > 0.0f) {
+        summonTimer_ = std::max(0.0f, summonTimer_ - dt);
     }
 
     // 挂科 BOSS 半血狂暴：速度提升，泄漏伤害增加，并持续红脉冲。

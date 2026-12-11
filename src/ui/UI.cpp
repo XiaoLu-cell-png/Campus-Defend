@@ -41,14 +41,30 @@ RectF cardRect(int index) {
 RectF sellRect() { return {1234.0f, 584.0f, 124.0f, 28.0f}; }
 RectF skipRect() { return {kPanelX + 16.0f, 640.0f, 386.0f, 42.0f}; }
 RectF helpRect() { return {1368.0f, 32.0f, 34.0f, 34.0f}; }
+RectF shovelRect() { return {318.0f, 28.0f, 116.0f, 58.0f}; }
+RectF scopeRect() { return {442.0f, 28.0f, 116.0f, 58.0f}; }
+RectF speedRect() { return {566.0f, 28.0f, 82.0f, 58.0f}; }
 RectF startRect() { return {82.0f, 548.0f, 252.0f, 58.0f}; }
 RectF restartRect() { return {630.0f, 548.0f, 180.0f, 48.0f}; }
+RectF endlessRect() { return {420.0f, 548.0f, 180.0f, 48.0f}; }
 RectF resumeRect() { return {630.0f, 424.0f, 180.0f, 46.0f}; }
 RectF closeHelpRect() { return {1124.0f, 146.0f, 34.0f, 34.0f}; }
 RectF helpCardRect() { return {270.0f, 122.0f, 900.0f, 566.0f}; }
 
 std::wstring percentText(float ratio) {
     return std::to_wstring(static_cast<int>(std::lround(ratio * 100.0f))) + L"%";
+}
+
+// 射程保留一位小数（例如 2.5），避免整数除法把 2.5 显示成 2。
+std::wstring rangeText(float cells) {
+    const int t = static_cast<int>(std::lround(cells * 10.0f));
+    return std::to_wstring(t / 10) + L"." + std::to_wstring(t % 10);
+}
+
+// DPS 估算：伤害 / 攻击间隔，便于玩家横向比较塔的输出。
+int dpsOf(const TowerStats& s) {
+    if (s.interval <= 0.0f) return 0;
+    return static_cast<int>(std::lround(s.damage / s.interval));
 }
 
 std::wstring timeText(float seconds) {
@@ -62,12 +78,14 @@ std::wstring timeText(float seconds) {
 }
 
 std::wstring bonusTag(const TowerStats& s) {
+    const float values[4] = {s.bonus.vsProcrastinator, s.bonus.vsSleepy,
+                             s.bonus.vsForgetful, s.bonus.vsBoss};
     static const wchar_t* names[4] = {L"拖", L"困", L"忘", L"挂"};
     for (int i = 0; i < 4; ++i) {
-        if (s.bonus[i] > 1.001f) {
+        if (values[i] > 1.001f) {
             return std::wstring(L"克 ") + names[i] + L" +" +
                    std::to_wstring(
-                       static_cast<int>(std::lround((s.bonus[i] - 1.0f) * 100))) +
+                       static_cast<int>(std::lround((values[i] - 1.0f) * 100))) +
                    L"%";
         }
     }
@@ -136,6 +154,69 @@ void UI::drawTopBar(Renderer& renderer, const GameState& state,
     renderer.line({108.0f, 82.0f}, {300.0f, 82.0f},
                   withAlpha(theme::kGold, 0.5f), 1.0f);
 
+    // 工具按钮：铲子 / 瞄准镜
+    {
+        const bool shovelOn = state.tool == ToolMode::Shovel;
+        const RectF shovel = shovelRect();
+        renderer.fillRoundRect(shovel, 10.0f,
+                               shovelOn ? theme::kGoldWash : theme::kCard);
+        renderer.strokeRoundRect(shovel, 10.0f,
+                                 withAlpha(shovelOn ? theme::kGoldDeep
+                                                    : theme::kLineStrong,
+                                           0.9f),
+                                 shovelOn ? 2.0f : 1.0f);
+        renderer.text(L"铲", {shovel.x + 8.0f, shovel.y + 7.0f, 24.0f, 24.0f},
+                      15.0f, theme::kInkSoft, TextAlign::Center,
+                      TextVAlign::Middle, theme::kFontSerif, true);
+        renderer.text(L"铲子 · 拆塔",
+                      {shovel.x + 36.0f, shovel.y + 7.0f, shovel.w - 42.0f,
+                       20.0f},
+                      9.5f, theme::kInk, TextAlign::Left, TextVAlign::Middle,
+                      theme::kFontSans, true);
+        renderer.text(L"点击塔拆除",
+                      {shovel.x + 36.0f, shovel.y + 31.0f, shovel.w - 42.0f,
+                       16.0f},
+                      7.5f, theme::kInkFaint, TextAlign::Left,
+                      TextVAlign::Middle, theme::kFontSans, false);
+
+        const bool scopeOn = state.tool == ToolMode::Scope;
+        const RectF scope = scopeRect();
+        renderer.fillRoundRect(scope, 10.0f,
+                               scopeOn ? theme::kRedWash : theme::kCard);
+        renderer.strokeRoundRect(scope, 10.0f,
+                                 withAlpha(scopeOn ? theme::kRedDeep
+                                                   : theme::kLineStrong,
+                                           0.9f),
+                                 scopeOn ? 2.0f : 1.0f);
+        renderer.text(L"瞄", {scope.x + 8.0f, scope.y + 7.0f, 24.0f, 24.0f},
+                      15.0f, theme::kRedDeep, TextAlign::Center,
+                      TextVAlign::Middle, theme::kFontSerif, true);
+        renderer.text(L"瞄准镜 · 集火",
+                      {scope.x + 36.0f, scope.y + 7.0f, scope.w - 42.0f, 20.0f},
+                      9.5f, theme::kInk, TextAlign::Left, TextVAlign::Middle,
+                      theme::kFontSans, true);
+        renderer.text(state.focusTargetId >= 0 ? L"已锁定目标" : L"点击怪物锁定",
+                      {scope.x + 36.0f, scope.y + 31.0f, scope.w - 42.0f, 16.0f},
+                      7.5f, scopeOn ? theme::kRedDeep : theme::kInkFaint,
+                      TextAlign::Left, TextVAlign::Middle, theme::kFontSans,
+                      false);
+    }
+
+    // 加速按钮：1×/2×/3× 循环
+    {
+        const RectF spd = speedRect();
+        renderer.fillRoundRect(spd, 10.0f, theme::kCard);
+        renderer.strokeRoundRect(spd, 10.0f,
+                                 withAlpha(theme::kLineStrong, 0.9f), 1.0f);
+        renderer.text(L"×" + std::to_wstring(state.speedLevel),
+                      {spd.x, spd.y + 8.0f, spd.w, 26.0f}, 16.0f,
+                      theme::kGoldDeep, TextAlign::Center, TextVAlign::Middle,
+                      theme::kFontMono, true);
+        renderer.text(L"加速 F", {spd.x, spd.y + 34.0f, spd.w, 16.0f}, 7.5f,
+                      theme::kInkFaint, TextAlign::Center, TextVAlign::Middle,
+                      theme::kFontSans, false);
+    }
+
     // 竖向分隔
     for (float x : {822.0f, 990.0f, 1246.0f}) {
         renderer.line({x, 28.0f}, {x, 88.0f}, withAlpha(theme::kLine, 0.8f),
@@ -146,17 +227,25 @@ void UI::drawTopBar(Renderer& renderer, const GameState& state,
     renderer.text(L"波次 / WAVE", {660.0f, 27.0f, 140.0f, 13.0f}, 8.0f,
                   theme::kInkFaint, TextAlign::Left, TextVAlign::Middle,
                   theme::kFontSans, false);
-    renderer.text(std::to_wstring(state.waveNo) + L" / " +
-                      std::to_wstring(state.totalWaves),
-                  {660.0f, 39.0f, 140.0f, 26.0f}, 20.0f, theme::kInk,
+    const std::wstring waveText =
+        state.endless
+            ? L"无尽 · 第 " + std::to_wstring(state.waveNo) + L" 波"
+            : std::to_wstring(state.waveNo) + L" / " +
+                  std::to_wstring(state.totalWaves);
+    renderer.text(waveText, {660.0f, 39.0f, 190.0f, 26.0f}, 20.0f, theme::kInk,
                   TextAlign::Left, TextVAlign::Middle, theme::kFontMono, true);
-    for (int i = 0; i < state.totalWaves; ++i) {
-        const bool cleared = i + 1 < state.waveNo;
-        const bool current = i + 1 == state.waveNo;
-        const std::uint32_t color =
-            cleared ? theme::kGreen : (current ? theme::kGold : theme::kLine);
-        renderer.fillRoundRect({660.0f + i * 25.0f, 75.0f, 19.0f, 4.0f}, 2.0f,
-                               color);
+    if (!state.endless) {
+        for (int i = 0; i < state.totalWaves; ++i) {
+            const bool cleared = i + 1 < state.waveNo;
+            const bool current = i + 1 == state.waveNo;
+            const std::uint32_t color =
+                cleared ? theme::kGreen : (current ? theme::kGold : theme::kLine);
+            renderer.fillRoundRect({660.0f + i * 25.0f, 75.0f, 19.0f, 4.0f},
+                                   2.0f, color);
+        }
+    } else {
+        renderer.fillRoundRect({660.0f, 75.0f, 130.0f, 4.0f}, 2.0f,
+                               theme::kGold);
     }
 
     // 剩余
@@ -279,7 +368,10 @@ void UI::drawPanel(Renderer& renderer, const GameState& state, const Map& map,
                              withAlpha(canSkip ? theme::kGold : theme::kLine,
                                        0.9f),
                              1.0f);
-    renderer.text(canSkip ? L"提前开波　+30 灵感" : L"本波进行中 · 清场后自动结算",
+    renderer.text(canSkip
+                      ? L"提前开波　+" + std::to_wstring(waves.skipReward()) +
+                            L" 灵感"
+                      : L"本波进行中 · 清场后自动结算",
                   skip, 10.0f, canSkip ? theme::kGoldDeep : theme::kInkFaint,
                   TextAlign::Center, TextVAlign::Middle, theme::kFontSans, true);
 
@@ -354,21 +446,33 @@ void UI::drawTowerCard(Renderer& renderer, const GameState& state,
     std::wstring statLine;
     if (s.aura) {
         statLine = L"光环 +" + percentText(s.auraBonus) + L" · 范围 " +
-                   std::to_wstring(static_cast<int>(s.rangeCells * 10) / 10);
+                   rangeText(s.rangeCells);
+    } else if (s.damage <= 0.0f &&
+               (s.slowPercent > 0.0f || s.stunDuration > 0.0f)) {
+        // 纯控制塔（翻译）
+        statLine = L"减速 " + percentText(s.slowPercent);
+        if (s.stunDuration > 0.0f) statLine += L" · 眩晕";
+    } else if (s.damage <= 0.0f) {
+        // 纯肉盾塔（体 / 体测）
+        statLine = L"耐久 " + std::to_wstring(s.maxHp);
     } else {
         statLine = L"伤 " + std::to_wstring(static_cast<int>(s.damage)) +
-                   L" · 射程 " + std::to_wstring(
-                                      static_cast<int>(s.rangeCells * 10) / 10) +
-                   L" · " + std::to_wstring(static_cast<int>(s.interval * 100)) +
-                   L"%";
+                   L" · DPS " + std::to_wstring(dpsOf(s)) + L" · 射程 " +
+                   rangeText(s.rangeCells);
     }
     renderer.text(statLine, {card.x + 64.0f, card.y + 48.0f, 116.0f, 16.0f},
                   8.0f, theme::kInkSoft, TextAlign::Left, TextVAlign::Middle,
                   theme::kFontSans, false);
 
     const std::wstring bonus = bonusTag(s);
-    renderer.text(bonus.empty() ? (s.taunt ? L"嘲讽 · 高耐久" : L"")
-                                : bonus,
+    std::wstring special;
+    if (s.defenseAura > 0.0f) {
+        special = L"减伤 " + percentText(s.defenseAura) + L" · 肉盾";
+    } else if (s.healPerSecond > 0.0f) {
+        special = L"回血 " +
+                  std::to_wstring(static_cast<int>(s.healPerSecond)) + L"/秒";
+    }
+    renderer.text(bonus.empty() ? special : bonus,
                   {card.x + 64.0f, card.y + 68.0f, 112.0f, 14.0f}, 7.8f,
                   bonus.empty() ? theme::kBlue : theme::kRedDeep,
                   TextAlign::Left, TextVAlign::Middle, theme::kFontSans, false);
@@ -438,12 +542,27 @@ void UI::drawSelection(Renderer& renderer, const GameState& state,
     if (s.aura) {
         detail = L"光环 +" + percentText(s.auraBonus) +
                  (s.globalAura ? L"（全图）" : L"（范围内）");
+        if (s.healPerSecond > 0.0f) {
+            detail += L"　回血 " +
+                      std::to_wstring(static_cast<int>(s.healPerSecond)) +
+                      L"/秒";
+        }
+    } else if (s.damage <= 0.0f &&
+               (s.slowPercent > 0.0f || s.stunDuration > 0.0f)) {
+        detail = L"减速 " + percentText(s.slowPercent);
+        if (s.stunDuration > 0.0f) detail += L"　眩晕";
+    } else if (s.damage <= 0.0f) {
+        detail = L"耐久 " + std::to_wstring(s.maxHp);
     } else {
         detail = L"伤害 " + std::to_wstring(static_cast<int>(s.damage)) +
-                 L"　射程 " + std::to_wstring(static_cast<int>(s.rangeCells * 10) /
-                                             10) +
-                 L"　间隔 " + std::to_wstring(static_cast<int>(s.interval * 100)) +
-                 L"%";
+                 L"　DPS " + std::to_wstring(dpsOf(s)) + L"　射程 " +
+                 rangeText(s.rangeCells);
+    }
+    if (s.defenseAura > 0.0f) {
+        detail += L"　减伤 " + percentText(s.defenseAura);
+    }
+    if (tower->shield() > 0) {
+        detail += L"　护盾 " + std::to_wstring(tower->shield());
     }
     renderer.text(detail, {box.x + 58.0f, box.y + 48.0f, 300.0f, 16.0f}, 8.0f,
                   theme::kInkSoft, TextAlign::Left, TextVAlign::Middle,
@@ -505,7 +624,7 @@ void UI::drawStatusBar(Renderer& renderer, const GameState& state,
                   1.0f);
 
     const std::wstring controls =
-        L"左键建造 / 选中　右键取消　空格暂停　H 帮助　R 重开";
+        L"左键建造 / 选中　右键取消　铲子拆塔　瞄准镜集火　空格暂停　F 加速　F4 静音";
     renderer.text(controls, {48.0f, 770.0f, 660.0f, 40.0f}, 8.6f,
                   theme::kInkSoft, TextAlign::Left, TextVAlign::Middle,
                   theme::kFontSans, false);
@@ -617,12 +736,14 @@ void UI::drawStartScreen(Renderer& renderer, const GameState& state,
     renderer.text(L"正沿着校园小路，冲向你的期末答卷。",
                   {84.0f, 326.0f, 700.0f, 24.0f}, 12.5f, theme::kInkSoft,
                   TextAlign::Left, TextVAlign::Middle, theme::kFontSans, false);
-    renderer.text(L"放置学科汉字塔，相邻合体，守住 5 波。",
+    renderer.text(L"放置学科汉字塔，相邻合体，守住 " +
+                      std::to_wstring(state.totalWaves) + L" 波。",
                   {84.0f, 352.0f, 700.0f, 24.0f}, 12.5f, theme::kInk,
                   TextAlign::Left, TextVAlign::Middle, theme::kFontSans, true);
 
-    const wchar_t* chips[4] = {L"6 种汉字塔", L"6 种合体", L"5 波递增",
-                               L"4 种怪物"};
+    const std::wstring chips[4] = {
+        L"6 种汉字塔", L"6 种合体",
+        std::to_wstring(state.totalWaves) + L" 波递增", L"4 种怪物"};
     for (int i = 0; i < 4; ++i) {
         const RectF chip{84.0f + i * 142.0f, 402.0f, 130.0f, 30.0f};
         renderer.fillRoundRect(chip, 15.0f, theme::kGoldWash);
@@ -697,7 +818,6 @@ void UI::drawStartScreen(Renderer& renderer, const GameState& state,
         renderer.text(glyphs[i], tile, 21.0f, theme::kInk, TextAlign::Center,
                       TextVAlign::Middle, theme::kFontSerif, true);
     }
-    (void)state;
 }
 
 void UI::drawResultScreen(Renderer& renderer, const GameState& state,
@@ -733,8 +853,12 @@ void UI::drawResultScreen(Renderer& renderer, const GameState& state,
                   {card.x, card.y + 142.0f, card.w, 40.0f}, 30.0f,
                   won ? theme::kInk : theme::kRedDeep, TextAlign::Center,
                   TextVAlign::Middle, theme::kFontSerif, true);
-    renderer.text(won ? L"全部 5 波考试怪已被击退"
-                      : L"耐久归零，期末答卷被攻破了",
+    renderer.text(won ? (L"全部 " + std::to_wstring(state.totalWaves) +
+                         L" 波考试怪已被击退")
+                      : (state.endless
+                             ? L"无尽模式 · 坚守 " + std::to_wstring(state.waveNo) +
+                                   L" 波后失守"
+                             : L"耐久归零，期末答卷被攻破了"),
                   {card.x, card.y + 180.0f, card.w, 22.0f}, 10.0f,
                   theme::kInkSoft, TextAlign::Center, TextVAlign::Middle,
                   theme::kFontSans, false);
@@ -745,7 +869,10 @@ void UI::drawResultScreen(Renderer& renderer, const GameState& state,
 
     const wchar_t* labels[5] = {L"抵达波次", L"击杀", L"合体", L"建造", L"用时"};
     const std::wstring values[5] = {
-        std::to_wstring(state.waveNo) + L" / " + std::to_wstring(state.totalWaves),
+        state.endless
+            ? L"第 " + std::to_wstring(state.waveNo) + L" 波"
+            : std::to_wstring(state.waveNo) + L" / " +
+                  std::to_wstring(state.totalWaves),
         std::to_wstring(state.kills),
         std::to_wstring(state.merges),
         std::to_wstring(state.built),
@@ -776,13 +903,24 @@ void UI::drawResultScreen(Renderer& renderer, const GameState& state,
                   theme::kInkSoft, TextAlign::Left, TextVAlign::Middle,
                   theme::kFontSans, false);
 
+    if (won) {
+        const RectF endless = endlessRect();
+        renderer.gradientRoundRect(endless, 12.0f, theme::kGreen,
+                                   mixColor(theme::kGreen, theme::kInk, 0.25f));
+        renderer.text(L"无尽模式 →", endless, 12.0f, 0xFFFFFDF7,
+                      TextAlign::Center, TextVAlign::Middle, theme::kFontSans,
+                      true);
+    }
+
     const RectF restart = restartRect();
     renderer.gradientRoundRect(restart, 12.0f, theme::kGold,
                                theme::kGoldDeep);
     renderer.text(L"再来一局  R", restart, 12.0f, 0xFFFFFDF7,
                   TextAlign::Center, TextVAlign::Middle, theme::kFontSans, true);
-    renderer.text(L"也可以按 R 重新开始", {card.x, card.y + 462.0f, card.w, 18.0f},
-                  8.0f, theme::kInkFaint, TextAlign::Center,
+    renderer.text(won ? L"按 R 重开一局 · 或点击无尽模式继续挑战"
+                      : L"也可以按 R 重新开始",
+                  {card.x, card.y + 462.0f, card.w, 18.0f}, 8.0f,
+                  theme::kInkFaint, TextAlign::Center,
                   TextVAlign::Middle, theme::kFontSans, false);
 }
 
@@ -830,7 +968,10 @@ void UI::drawHelpOverlay(Renderer& renderer, const GameState& state,
                                     22.0f},
                   11.0f, theme::kInk, TextAlign::Left, TextVAlign::Middle,
                   theme::kFontSans, true);
-    renderer.text(L"选塔卡 → 点草地放置 → 自动攻击 → 守完 5 波",
+    renderer.text(state.endless
+                      ? L"选塔卡 → 点草地放置 → 无尽模式 → 撑得越久分越高"
+                      : L"选塔卡 → 点草地放置 → 自动攻击 → 守完 " +
+                            std::to_wstring(state.totalWaves) + L" 波",
                   {card.x + 40.0f, card.y + 122.0f, 400.0f, 20.0f}, 8.6f,
                   theme::kInkSoft, TextAlign::Left, TextVAlign::Middle,
                   theme::kFontSans, false);
@@ -860,7 +1001,7 @@ void UI::drawHelpOverlay(Renderer& renderer, const GameState& state,
                   {card.x + 40.0f, card.y + 360.0f, 400.0f, 20.0f}, 8.4f,
                   theme::kInkSoft, TextAlign::Left, TextVAlign::Middle,
                   theme::kFontSans, false);
-    renderer.text(L"空格：暂停　R：重开　H：打开/关闭本页",
+    renderer.text(L"空格：暂停　R：重开　F：加速　F4：静音　H：手册",
                   {card.x + 40.0f, card.y + 382.0f, 400.0f, 20.0f}, 8.4f,
                   theme::kInkSoft, TextAlign::Left, TextVAlign::Middle,
                   theme::kFontSans, false);
@@ -906,7 +1047,6 @@ void UI::drawHelpOverlay(Renderer& renderer, const GameState& state,
                                        22.0f},
                   8.0f, theme::kInkFaint, TextAlign::Center,
                   TextVAlign::Middle, theme::kFontSans, false);
-    (void)state;
     (void)time;
 }
 
@@ -923,6 +1063,9 @@ UiAction UI::handleClick(const Vec2& point, GameState& state, const Map& map,
     }
 
     if (state.phase == Phase::Won || state.phase == Phase::Lost) {
+        if (state.phase == Phase::Won && endlessRect().contains(point)) {
+            return UiAction::StartEndless;
+        }
         if (restartRect().contains(point)) return UiAction::Restart;
         return UiAction::None;
     }
@@ -941,11 +1084,33 @@ UiAction UI::handleClick(const Vec2& point, GameState& state, const Map& map,
         return UiAction::ToggleHelp;
     }
 
+    // 加速按钮
+    if (speedRect().contains(point)) {
+        return UiAction::ToggleSpeed;
+    }
+
+    // 工具按钮：铲子 / 瞄准镜（再点一次取消）
+    if (shovelRect().contains(point)) {
+        state.tool = (state.tool == ToolMode::Shovel) ? ToolMode::None
+                                                      : ToolMode::Shovel;
+        state.buildKind = TowerKind::None;
+        state.selectedCell = {-1, -1};
+        return UiAction::None;
+    }
+    if (scopeRect().contains(point)) {
+        state.tool = (state.tool == ToolMode::Scope) ? ToolMode::None
+                                                     : ToolMode::Scope;
+        state.buildKind = TowerKind::None;
+        state.selectedCell = {-1, -1};
+        return UiAction::None;
+    }
+
     // 建造卡
     const auto& base = baseTowerKinds();
     for (int i = 0; i < static_cast<int>(base.size()) && i < 6; ++i) {
         if (cardRect(i).contains(point)) {
             state.buildKind = base[i];
+            state.tool = ToolMode::None;
             state.selectedCell = {-1, -1};
             return UiAction::None;
         }

@@ -14,6 +14,25 @@
 
 namespace cwd {
 
+// 克制倍率表：用具名字段替代原来的 bonus[4]（拖/困/忘/BOSS），
+// 调数值时按怪物名赋值，编译器帮忙防“下标填错”。
+struct BonusTable {
+    float vsProcrastinator = 1.0f; // 拖延怪
+    float vsSleepy = 1.0f;         // 瞌睡怪
+    float vsForgetful = 1.0f;      // 失忆怪
+    float vsBoss = 1.0f;           // 挂科 BOSS
+
+    float forMonster(MonsterKind kind) const {
+        switch (kind) {
+            case MonsterKind::Procrastinator: return vsProcrastinator;
+            case MonsterKind::Sleepy:         return vsSleepy;
+            case MonsterKind::Forgetful:      return vsForgetful;
+            case MonsterKind::Boss:           return vsBoss;
+        }
+        return 1.0f;
+    }
+};
+
 struct TowerStats {
     TowerKind kind = TowerKind::None;
     const wchar_t* glyph = L"?";
@@ -32,19 +51,29 @@ struct TowerStats {
     float slowDuration = 0.0f;
     float stunDuration = 0.0f;
 
+    // 范围光波半径（格）：>0 时减速/眩晕按命中点为中心的范围波施加，0=单体。
+    float slowWaveCells = 0.0f;
+    float stunWaveCells = 0.0f;
+
     int maxHp = 140;
 
     bool aura = false;
     bool globalAura = false;
-    bool taunt = false;
     bool chain = false;
     bool generatesPoints = false;
 
-    float auraBonus = 0.0f;     // 增伤比例
+    float auraBonus = 0.0f;     // 增伤比例（光环塔）
+    float healPerSecond = 0.0f; // 每秒治疗周围塔的生命值（思政/综测）
+    float defenseAura = 0.0f;   // 给周围塔的减伤比例 0..1（体测塔）
+    float defenseRangeCells = 0.0f;
     float pointsPerSecond = 0.0f;
 
+    // 体/体测塔：周期性给范围内塔套护盾。
+    int   shieldPerWave = 0;      // 每次脉冲的护盾值
+    float shieldInterval = 0.0f;  // 脉冲间隔（秒）
+
     std::uint32_t color = 0xFFC6A14A;
-    float bonus[4] = {1.0f, 1.0f, 1.0f, 1.0f}; // 拖/困/忘/BOSS
+    BonusTable bonus;
 };
 
 struct MergeRecipe {

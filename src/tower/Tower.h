@@ -34,7 +34,8 @@ public:
     bool isMerged() const { return isMergedTower(kind_); }
     bool isAura() const { return stats().aura; }
     bool isGlobalAura() const { return stats().globalAura; }
-    bool isTaunt() const { return stats().taunt; }
+    bool isDefenseAura() const { return stats().defenseAura > 0.0f; }
+    bool isHealer() const { return stats().healPerSecond > 0.0f; }
 
     Vec2 center(const Map& map) const { return map.cellCenter(cell_); }
     RectF rect(const Map& map) const { return map.cellRect(cell_); }
@@ -58,6 +59,11 @@ public:
         return maxHp_ > 0 ? static_cast<float>(hp_) / maxHp_ : 0.0f;
     }
     bool alive() const { return alive_; }
+
+    // 护盾：吸收伤害后才扣血（体/体测塔周期性施加）。
+    int shield() const { return shield_; }
+    int maxShield() const { return shieldMax_; }
+    void addShield(int amount);
 
     void takeDamage(int amount);
     void heal(int amount);
@@ -85,6 +91,8 @@ private:
 
     int hp_ = 100;
     int maxHp_ = 100;
+    int shield_ = 0;
+    int shieldMax_ = 0;
     bool alive_ = true;
 };
 

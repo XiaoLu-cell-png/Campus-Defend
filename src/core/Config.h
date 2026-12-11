@@ -29,15 +29,29 @@ inline constexpr float kPanelW        = 420.0f;
 inline constexpr float kPanelH        = 646.0f;
 
 // 游戏规则 -------------------------------------------------------------------
-inline constexpr int   kTotalWaves    = 5;
+inline constexpr int   kTotalWaves    = 8;
 inline constexpr int   kStartHP       = 100;
-inline constexpr int   kStartPoints   = 280;
+inline constexpr int   kStartPoints   = 220;
 inline constexpr float kFirstPrep     = 8.0f;
 inline constexpr float kBetweenPrep   = 6.0f;
-inline constexpr float kSkipBonus     = 30.0f;
+// 提前开波奖励 = kSkipBase + 剩余准备秒数 × kSkipPerSec（越早开波越划算）。
+inline constexpr int   kSkipBase      = 12;
+inline constexpr float kSkipPerSec    = 3.5f;
 
-inline constexpr int   kWaveClearBase = 65;
-inline constexpr int   kWaveClearStep = 15;
+// 进攻路线数量：0 号主路（上方入口）+ 1 号侧路（左方入口）
+inline constexpr int   kRouteCount    = 2;
+
+// 怪物随波次“全面升级”：每一波全体怪物的血量 / 移速按此系数成长。
+// 与波次表里的单组缩放相乘，构成完整的难度曲线。
+inline float waveHpScale(int wave) {
+    return 1.0f + 0.22f * static_cast<float>(wave - 1);
+}
+inline float waveSpeedScale(int wave) {
+    return 1.0f + 0.045f * static_cast<float>(wave - 1);
+}
+
+inline constexpr int   kWaveClearBase = 45;
+inline constexpr int   kWaveClearStep = 12;
 
 // 战斗手感 -------------------------------------------------------------------
 inline constexpr float kMaxFrameDt    = 0.05f;  // 单帧最多推进 50ms，防卡帧穿怪

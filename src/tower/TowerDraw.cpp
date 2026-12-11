@@ -9,6 +9,7 @@
 
 #include "TowerCatalog.h"
 #include "../core/Theme.h"
+#include "../monster/MonsterManager.h"
 #include "../ui/GameState.h"
 
 #include <algorithm>
@@ -37,7 +38,8 @@ std::uint32_t contrastInk(std::uint32_t color) {
 } // namespace
 
 void TowerManager::draw(Renderer& renderer, const Map& map,
-                        const GameState& state, float time) const {
+                        const GameState& state,
+                        const MonsterManager& monsters, float time) const {
     // ---------------------------------------------------------------------
     // 1. 光环范围：常驻只画虚线，选中时再加强
     // ---------------------------------------------------------------------
@@ -56,6 +58,19 @@ void TowerManager::draw(Renderer& renderer, const Map& map,
             renderer.strokeCircle(center, config::kCell * 0.72f,
                                   withAlpha(theme::kGold, 0.26f), 1.0f);
         }
+    }
+
+    // ---------------------------------------------------------------------
+    // 1b. 体测塔减伤光环：以护盾绿画一圈，表示“这里更抗打”。
+    // ---------------------------------------------------------------------
+    for (const auto& tower : towers_) {
+        if (!tower || !tower->alive() || !tower->isDefenseAura()) continue;
+        const auto& s = tower->stats();
+        const Vec2 center = tower->center(map);
+        const float radius = s.defenseRangeCells * config::kCell;
+        renderer.fillCircle(center, radius, withAlpha(theme::kGreen, 0.045f));
+        renderer.strokeCircle(center, radius, withAlpha(theme::kGreen, 0.32f),
+                              1.2f);
     }
 
     // ---------------------------------------------------------------------
@@ -111,10 +126,12 @@ void TowerManager::draw(Renderer& renderer, const Map& map,
         const float pulse = 0.5f + 0.5f * std::sin(time * 2.4f +
                                                    tower->cell().c * 0.7f);
 
-        // 阴影与卡片
-        renderer.shadow(card, 7.0f, 6.0f, 0x22000000, 2.0f);
-        renderer.gradientRoundRect(card, 8.0f, theme::kCard,
-                                   mixColor(theme::kCard, tower->color(), 0.10f));
+        // 阴影与卡片：塔数量多，用单层阴影 + 平铺底色替代 6 层阴影与渐变，
+        // 避免每帧 80 个 LinearGradientBrush / 480 次圆角路径填充的开销。
+        renderer.fillRoundRect({card.x + 2.0f, card.y + 3.0f, card.w, card.h},
+                               8.0f, 0x1A000000);
+        renderer.fillRoundRect(card, 8.0f,
+                               mixColor(theme::kCard, tower->color(), 0.06f));
         renderer.strokeRoundRect(card, 8.0f, withAlpha(tower->color(), 0.85f),
                                  tower->isMerged() ? 2.2f : 1.6f);
 
@@ -188,6 +205,29 @@ void TowerManager::draw(Renderer& renderer, const Map& map,
             renderer.fillRoundRect(card, 8.0f,
                                    withAlpha(0xFFFFFFFF,
                                              tower->flash() * 0.45f));
+        }
+
+        // 护盾：淡绿色气泡环 + 左上角数值。
+        if (tower->shield() > 0) {
+            renderer.strokeCircle(card.center(), card.w * 0.5f + 3.0f,
+                                  withAlpha(theme::kGreen, 0.55f), 1.4f);
+            const RectF sh{card.x + 4.0f, card.y + 4.0f, 22.0f, 11.0f};
+            renderer.fillRoundRect(sh, 3.0f, 0xEFF2F7FA);
+            renderer.text(std::to_wstring(tower->shield()), sh, 7.0f,
+                          theme::kGreen, TextAlign::Center, TextVAlign::Middle,
+                          theme::kFontMono, true);
+        }
+
+        // 瞌睡怪的“困”光环影响：蓝色淡染 + 角标，提示这座塔攻速被拖慢。
+        if (monsters.drowsyFactor(card.center()) < 0.999f) {
+            renderer.fillRoundRect(card, 8.0f, 0x16305F8A);
+            const RectF badge{card.right() - 17.0f, card.y - 4.0f, 16.0f,
+                              16.0f};
+            renderer.fillCircle({badge.cx(), badge.cy()}, 8.0f, 0xEFF2F7FA);
+            renderer.strokeCircle({badge.cx(), badge.cy()}, 8.0f,
+                                  withAlpha(theme::kBlue, 0.85f), 1.0f);
+            renderer.text(L"困", badge, 8.0f, theme::kBlue, TextAlign::Center,
+                          TextVAlign::Middle, theme::kFontSans, true);
         }
     }
 

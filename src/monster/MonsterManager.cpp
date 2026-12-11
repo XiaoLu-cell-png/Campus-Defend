@@ -27,29 +27,61 @@ float distSq(const Vec2& a, const Vec2& b) {
 void MonsterManager::reset() {
     monsters_.clear();
     nextId_ = 1;
+    level_ = 1;
     time_ = 0.0f;
     bossEnrageAnnounced_ = false;
     bossSummoned_ = false;
 }
 
-int MonsterManager::spawn(MonsterKind kind, float hpScale, float speedScale) {
+int MonsterManager::spawn(MonsterKind kind, float hpScale, float speedScale,
+                          int route, bool miniBoss) {
     if (static_cast<int>(monsters_.size()) >= config::kMaxMonsters) {
         return -1;
     }
     const int id = nextId_++;
-    monsters_.emplace_back(id, kind, hpScale, speedScale);
 
-    // 每 5 只普通怪出现一只“补考精英”：更厚、更快、带一层护盾。
-    if (kind != MonsterKind::Boss && id >= 5 && id % 5 == 0) {
+    // 随波次“全面升级”：基础属性再乘一个全局成长系数。
+    const float globalHp = config::waveHpScale(level_);
+    const float globalSpeed = config::waveSpeedScale(level_);
+    monsters_.emplace_back(id, kind, hpScale * globalHp,
+                           speedScale * globalSpeed, route);
+
+    if (miniBoss) {
+        monsters_.back().promoteMiniBoss();
+    } else if (kind != MonsterKind::Boss && id >= 5 && id % 5 == 0) {
+        // 每 5 只普通怪出现一只“补考精英”：更厚、更快、带一层护盾。
         monsters_.back().promoteElite();
     }
     return id;
+}
+
+float MonsterManager::drowsyFactor(const Vec2& p) const {
+    float best = 1.0f;
+    for (const auto& m : monsters_) {
+        if (!m.alive()) continue;
+        const bool sleepy = m.kind() == MonsterKind::Sleepy;
+        if (!sleepy && !m.isBoss()) continue;
+
+        // 小 BOSS / 大 BOSS 的瞌睡光环更强、范围更大。
+        const float range = m.isBoss()      ? config::kCell * 2.6f
+                            : m.miniBoss() ? config::kCell * 3.2f
+                                           : config::kCell * 2.6f;
+        const float floor = m.isBoss()      ? 0.72f
+                            : m.miniBoss() ? 0.45f
+                                           : 0.55f;
+        const float d = distance(m.position(), p);
+        if (d >= range) continue;
+        const float f = floor + (1.0f - floor) * (d / range);
+        best = std::min(best, f);
+    }
+    return best;
 }
 
 void MonsterManager::update(float dt, Map& map, GameState& state,
                             Effects& effects, TowerManager& towers) {
     time_ += dt;
     updateForgetful(dt, effects);
+    updateMiniBoss(dt, map, state, effects, towers);
     updateBoss(dt, map, state, effects, towers);
     updateMovement(dt, map, state, effects);
     syncBossState(state);
@@ -62,13 +94,13 @@ void MonsterManager::update(float dt, Map& map, GameState& state,
 
 void MonsterManager::updateMovement(float dt, Map& map, GameState& state,
                                     Effects& effects) {
-    const float total = std::max(1.0f, map.pathLength());
-
     for (auto& monster : monsters_) {
         if (!monster.alive()) continue;
         monster.tickStatus(dt);
         monster.tickVisual(dt);
 
+        const int route = monster.route();
+        const float total = std::max(1.0f, map.pathLength(route));
         const float speed = monster.currentSpeed();
         monster.setPathDistance(monster.pathDistance() + speed * dt);
         monster.setPathProgress(
@@ -80,32 +112,123 @@ void MonsterManager::updateMovement(float dt, Map& map, GameState& state,
             continue;
         }
 
-        const Vec2 pos = map.pointAtDistance(monster.pathDistance());
+        const Vec2 pos = map.pointAtDistance(route, monster.pathDistance());
         monster.setPosition(pos);
     }
 }
 
 void MonsterManager::updateForgetful(float dt, Effects& effects) {
     for (auto& monster : monsters_) {
-        if (!monster.alive() || monster.kind() != MonsterKind::Forgetful) {
-            continue;
-        }
+        if (!monster.alive()) continue;
+        const bool forgetful = monster.kind() == MonsterKind::Forgetful;
+        if (!forgetful && !monster.isBoss()) continue;
 
         monster.setCleanseTimer(monster.cleanseTimer() - dt);
-        if (monster.cleanseTimer() <= 0.0f) {
-            if (monster.hasDebuff()) {
-                monster.cleanse();
-                effects.ring(monster.position(), 8.0f, 34.0f,
-                             withAlpha(monster.stats().color, 0.9f), 0.4f,
-                             1.4f);
-                effects.floatingText({monster.position().x,
-                                      monster.position().y - 26.0f},
-                                     L"忘", monster.stats().color, 12.0f,
-                                     18.0f);
+        if (monster.cleanseTimer() > 0.0f) continue;
+
+        // 大 BOSS 也周期净化；小 BOSS 半径更大、间隔更短。
+        monster.setCleanseTimer(monster.isBoss()      ? 4.0f
+                                : monster.miniBoss() ? 2.4f
+                                                     : 2.8f);
+        const float radius = monster.isBoss()      ? config::kCell * 3.0f
+                             : monster.miniBoss() ? config::kCell * 4.0f
+                                                  : config::kCell * 3.0f;
+
+        // 净化光环：清空范围内所有怪的减速 / 眩晕，是团队的“解控奶妈”。
+        int purged = 0;
+        for (auto& other : monsters_) {
+            if (!other.alive()) continue;
+            if (distance(other.position(), monster.position()) > radius) {
+                continue;
             }
-            monster.setCleanseTimer(2.8f);
+            if (other.hasDebuff()) {
+                other.cleanse();
+                ++purged;
+            }
+        }
+
+        effects.ring(monster.position(), 8.0f, radius,
+                     withAlpha(monster.stats().color, 0.55f), 0.5f, 1.6f);
+        const std::wstring tag =
+            purged > 0 ? monster.glyph() + L" · 净化" : monster.glyph();
+        effects.floatingText({monster.position().x,
+                              monster.position().y - 26.0f},
+                             tag, monster.stats().color, 12.0f, 18.0f);
+    }
+}
+
+void MonsterManager::updateMiniBoss(float dt, Map& map, GameState& state,
+                                    Effects& effects, TowerManager& towers) {
+    struct Summon {
+        Vec2 at{};
+        float pathDistance = 0.0f;
+        int route = 0;
+        std::uint32_t color = 0xFFFFFFFF;
+    };
+    std::vector<Summon> summons;
+
+    for (auto& monster : monsters_) {
+        if (!monster.alive() || !monster.miniBoss()) continue;
+
+        // 所有小 BOSS 都会间歇性攻击附近塔。
+        monster.setAttackTimer(monster.attackTimer() - dt);
+        if (monster.attackTimer() <= 0.0f) {
+            monster.setAttackTimer(5.0f);
+            miniBossAttack(monster, map, state, effects, towers);
+        }
+
+        // 拖延领主：额外周期性召唤拖延怪。
+        if (monster.kind() != MonsterKind::Procrastinator) continue;
+        monster.setSummonTimer(monster.summonTimer() - dt);
+        if (monster.summonTimer() > 0.0f) continue;
+        monster.setSummonTimer(6.0f);
+        summons.push_back({monster.position(), monster.pathDistance(),
+                           monster.route(), monster.stats().color});
+    }
+
+    // 先结束遍历再 spawn，避免 vector 失效（与 BOSS 召唤同理）。
+    for (const auto& s : summons) {
+        for (int i = 0; i < 3; ++i) {
+            const int id = spawn(MonsterKind::Procrastinator, 1.0f, 1.0f,
+                                 s.route);
+            if (id < 0) break;
+            if (Monster* add = find(id)) {
+                add->setPathDistance(
+                    std::max(0.0f, s.pathDistance - 30.0f - i * 26.0f));
+            }
+        }
+        effects.ring(s.at, 12.0f, 150.0f, withAlpha(s.color, 0.7f), 0.6f, 3.0f);
+        effects.floatingText({s.at.x, s.at.y - 46.0f}, L"拖延召唤", s.color,
+                             14.0f, 26.0f);
+    }
+}
+
+void MonsterManager::miniBossAttack(Monster& monster, Map& map,
+                                    GameState& state, Effects& effects,
+                                    TowerManager& towers) {
+    // 攻击范围内最近的塔。
+    Tower* target = nullptr;
+    float best = 100000.0f;
+    for (const auto& item : towers.towers()) {
+        if (!item || !item->alive()) continue;
+        const float d = distance(monster.position(), item->center(map));
+        if (d < 160.0f && d < best) {
+            best = d;
+            target = item.get();
         }
     }
+    if (!target) return;
+
+    const Vec2 tp = target->center(map);
+    effects.ring(monster.position(), 10.0f, 150.0f,
+                 withAlpha(monster.stats().color, 0.75f), 0.5f, 3.0f);
+    effects.beam(monster.position(), tp,
+                 withAlpha(monster.stats().color, 0.9f), 3.0f, 0.3f);
+    effects.floatingText({monster.position().x,
+                          monster.position().y - 40.0f},
+                         L"冲击", theme::kRedDeep, 13.0f, 24.0f);
+    const int damage = 30 + state.waveNo * 4;
+    towers.damageTowerAt(map, target->cell(), damage, state, effects);
 }
 
 void MonsterManager::updateBoss(float dt, Map& map, GameState& state,
@@ -113,6 +236,7 @@ void MonsterManager::updateBoss(float dt, Map& map, GameState& state,
     bool summonAdds = false;
     Vec2 summonAt{};
     float summonDistance = 0.0f;
+    int summonRoute = 0;
 
     for (auto& monster : monsters_) {
         if (!monster.alive() || !monster.isBoss()) continue;
@@ -131,6 +255,7 @@ void MonsterManager::updateBoss(float dt, Map& map, GameState& state,
             summonAdds = true;
             summonAt = monster.position();
             summonDistance = monster.pathDistance();
+            summonRoute = monster.route();
         }
         if (monster.attackTimer() <= 0.0f) {
             bossAttack(monster, map, state, effects, towers);
@@ -146,7 +271,8 @@ void MonsterManager::updateBoss(float dt, Map& map, GameState& state,
                              L"补考大军", theme::kInk, 16.0f, 32.0f);
         state.showBanner(L"补考大军抵达", 2.2f);
         for (int i = 0; i < 2; ++i) {
-            const int id = spawn(MonsterKind::Procrastinator, 1.15f, 1.0f);
+            const int id = spawn(MonsterKind::Procrastinator, 1.15f, 1.0f,
+                                 summonRoute);
             if (id < 0) break;
             if (Monster* add = find(id)) {
                 add->setPathDistance(std::max(0.0f, summonDistance - 34.0f -
@@ -176,25 +302,17 @@ void MonsterManager::bossAttack(Monster& monster, Map& map, GameState& state,
         }
     }
 
+    // 已删除嘲讽：BOSS 直接攻击离自己最近的塔（体测塔靠高血 + 减伤光环抗线）。
     Tower* target = nullptr;
-    Tower* tauntTarget = nullptr;
-    float bestTaunt = 100000.0f;
     float bestNear = 100000.0f;
-
-    // 先找“体”系嘲讽塔，再找最近的其他塔。BOSS 不会拆空地。
     for (const auto& item : towers.towers()) {
         if (!item || !item->alive()) continue;
         const float d = distance(monster.position(), item->center(map));
-        if (item->isTaunt() && d < 220.0f && d < bestTaunt) {
-            bestTaunt = d;
-            tauntTarget = item.get();
-        }
         if (d < 190.0f && d < bestNear) {
             bestNear = d;
             target = item.get();
         }
     }
-    if (tauntTarget) target = tauntTarget;
 
     if (!target) {
         effects.ring(monster.position(), 14.0f, 90.0f,
@@ -232,6 +350,7 @@ void MonsterManager::syncBossState(GameState& state) const {
 
 void MonsterManager::onKilled(Monster& monster, GameState& state,
                               Effects& effects) {
+    if (state.focusTargetId == monster.id()) state.focusTargetId = -1;
     state.kills += 1;
     state.points += monster.bounty();
     state.score += monster.bounty() * 3;
@@ -252,6 +371,7 @@ void MonsterManager::onKilled(Monster& monster, GameState& state,
 
 void MonsterManager::onLeaked(Monster& monster, GameState& state,
                               Effects& effects) {
+    if (state.focusTargetId == monster.id()) state.focusTargetId = -1;
     const int damage = monster.leakDamage();
     state.hp = std::max(0, state.hp - damage);
     const Vec2 end = monster.position();

@@ -44,6 +44,18 @@ struct FontKey {
     }
 };
 
+// 文字格式缓存键：对齐 + 是否换行，组合有限，可复用。
+struct FormatKey {
+    TextAlign align = TextAlign::Left;
+    TextVAlign valign = TextVAlign::Middle;
+    bool wrap = false;
+
+    bool operator<(const FormatKey& o) const {
+        return std::tie(align, valign, wrap) <
+               std::tie(o.align, o.valign, o.wrap);
+    }
+};
+
 class Renderer {
 public:
     Renderer();
@@ -131,6 +143,8 @@ public:
 private:
     Gdiplus::Font* font(const std::wstring& family, float size, bool bold,
                         bool italic);
+    Gdiplus::StringFormat* format(TextAlign align, TextVAlign valign,
+                                  bool wrap);
     void makeFormat(Gdiplus::StringFormat& format, TextAlign align,
                     TextVAlign valign, bool wrap) const;
     void drawTextInternal(const std::wstring& content, const RectF& rect,
@@ -144,7 +158,10 @@ private:
     HGDIOBJ oldBitmap_ = nullptr;
     Gdiplus::Graphics* graphics_ = nullptr;
     std::map<FontKey, Gdiplus::Font*> fonts_;
+    std::map<FormatKey, Gdiplus::StringFormat*> formats_;
     std::vector<Gdiplus::GraphicsState> clips_;
+    Gdiplus::SolidBrush brush_;           // 复用，避免每帧成百上千次堆分配
+    Gdiplus::Pen pen_;
 };
 
 // GDI+ 全局初始化（main 调用一次）

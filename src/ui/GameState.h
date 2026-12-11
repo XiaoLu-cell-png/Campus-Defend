@@ -22,6 +22,8 @@ struct GameState {
     int   waveNo = 0;                 // 当前波次，1..5；准备阶段也显示下一波
     int   totalWaves = config::kTotalWaves;
     bool  allWavesCleared = false;    // 第 5 波清空后由 WaveManager 置位
+    bool  endless = false;            // 无尽模式：通关后继续，波次无限上升
+    int   speedLevel = 1;             // 游戏速度 1×/2×/3×
 
     // ---- 资源 ---------------------------------------------------------------
     int   hp = config::kStartHP;
@@ -43,6 +45,8 @@ struct GameState {
 
     // ---- 交互临时状态 -------------------------------------------------------
     TowerKind buildKind = TowerKind::None; // 当前选中的建造卡
+    ToolMode tool = ToolMode::None;        // 铲子 / 瞄准镜工具
+    int   focusTargetId = -1;              // 瞄准镜标记的集火目标怪物 id
     Cell  hoverCell{-1, -1};
     Cell  selectedCell{-1, -1};
     bool  pointerOnMap = false;
@@ -73,6 +77,8 @@ struct GameState {
         waveNo = 0;
         totalWaves = config::kTotalWaves;
         allWavesCleared = false;
+        endless = false;
+        speedLevel = 1;
 
         hp = config::kStartHP;
         maxHp = config::kStartHP;
@@ -90,6 +96,8 @@ struct GameState {
         bossMaxHp = 0.0f;
 
         buildKind = TowerKind::None;
+        tool = ToolMode::None;
+        focusTargetId = -1;
         hoverCell = {-1, -1};
         selectedCell = {-1, -1};
         pointerOnMap = false;

@@ -46,14 +46,19 @@ public:
     RectF cellRect(const Cell& cell) const;
     Cell cellFromPoint(const Vec2& point) const;
 
-    // ---- 路径 ---------------------------------------------------------------
+    // ---- 路径（支持多条进攻路线，怪物按 route 选择） ------------------------
+    int routeCount() const { return config::kRouteCount; }
     const std::vector<Cell>& pathCells() const { return roadCells_; }
-    const std::vector<Vec2>& pathPoints() const { return pathPoints_; }
-    const std::vector<Cell>& waypoints() const { return waypoints_; }
+    const std::vector<Vec2>& pathPoints(int route = 0) const {
+        return pathPoints_[route];
+    }
+    const std::vector<Cell>& waypoints(int route = 0) const {
+        return waypoints_[route];
+    }
 
-    float pathLength() const { return pathLength_; }
-    Vec2 pointAtDistance(float distance) const;
-    Vec2 headingAtDistance(float distance) const;
+    float pathLength(int route = 0) const { return pathLength_[route]; }
+    Vec2 pointAtDistance(int route, float distance) const;
+    Vec2 headingAtDistance(int route, float distance) const;
 
     // 格子到道路的曼哈顿距离（用于绘制“推荐塔位”）
     int distanceToRoad(const Cell& cell) const;
@@ -77,10 +82,10 @@ private:
     bool occupied_[config::kRows][config::kCols];
 
     std::vector<Cell> roadCells_;
-    std::vector<Cell> waypoints_;
-    std::vector<Vec2> pathPoints_;
-    std::vector<float> cumulative_;
-    float pathLength_ = 0.0f;
+    std::vector<std::vector<Cell>> waypoints_;
+    std::vector<std::vector<Vec2>> pathPoints_;
+    std::vector<std::vector<float>> cumulative_;
+    std::vector<float> pathLength_;
 };
 
 } // namespace cwd

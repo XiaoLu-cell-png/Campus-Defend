@@ -2,7 +2,8 @@
 //  TowerCatalog.cpp  ·  数值表与合体表
 //  ---------------------------------------------------------------------------
 //  想调平衡，只改这张表；TowerManager 不写死任何数值。
-//  bonus 数组顺序固定为：拖延 / 瞌睡 / 失忆 / BOSS。
+//  bonus 是具名字段（vsProcrastinator / vsSleepy / vsForgetful / vsBoss），
+//  按怪物名赋值，避免下标错位。
 // =============================================================================
 #include "TowerCatalog.h"
 
@@ -38,8 +39,7 @@ std::array<TowerStats, kKindCount> buildCatalog() {
         s.rangeCells = 2.5f;
         s.maxHp = 140;
         s.color = 0xFFB1842D;
-        s.bonus[0] = 1.0f;
-        s.bonus[1] = 1.35f;
+        s.bonus.vsSleepy = 1.35f;
     }
 
     // ---- 码 · 代码塔 -------------------------------------------------------
@@ -57,7 +57,7 @@ std::array<TowerStats, kKindCount> buildCatalog() {
         s.rangeCells = 1.9f;
         s.maxHp = 120;
         s.color = 0xFF4F7D7B;
-        s.bonus[2] = 1.25f;
+        s.bonus.vsForgetful = 1.25f;
     }
 
     // ---- 英 · 英语塔 -------------------------------------------------------
@@ -67,17 +67,18 @@ std::array<TowerStats, kKindCount> buildCatalog() {
         s.glyph = L"英";
         s.name = L"英语塔";
         s.role = L"减速 · 控场";
-        s.shortHint = L"减速 42%，给后排争取时间";
-        s.description = L"伤害不高，但命中后让怪物减速 42%，持续 1.8 秒。";
+        s.shortHint = L"减速光波 42%，给后排争取时间";
+        s.description = L"伤害不高，命中后放出范围减速光波，让怪物减速 42%，持续 1.8 秒。";
         s.cost = 70;
         s.damage = 8.0f;
         s.interval = 0.85f;
         s.rangeCells = 2.2f;
         s.slowPercent = 0.42f;
         s.slowDuration = 1.8f;
+        s.slowWaveCells = 1.6f;
         s.maxHp = 120;
         s.color = 0xFF96647A;
-        s.bonus[1] = 1.15f;
+        s.bonus.vsSleepy = 1.15f;
     }
 
     // ---- 思 · 思政塔 -------------------------------------------------------
@@ -86,36 +87,40 @@ std::array<TowerStats, kKindCount> buildCatalog() {
         s.kind = TowerKind::Ideology;
         s.glyph = L"思";
         s.name = L"思政塔";
-        s.role = L"光环 · 增伤";
-        s.shortHint = L"周围塔伤害 +18%";
-        s.description = L"不攻击，为周围 2.7 格内的塔提供 18% 伤害加成。";
-        s.cost = 80;
+        s.role = L"光环 · 增伤加血";
+        s.shortHint = L"周围塔 +24% 伤害并回血";
+        s.description = L"不攻击，为周围 3.0 格内的塔 +24% 伤害，并每秒回复 3 点耐久。";
+        s.cost = 55;
         s.damage = 0.0f;
         s.interval = 1.0f;
-        s.rangeCells = 2.7f;
+        s.rangeCells = 3.0f;
         s.maxHp = 160;
         s.aura = true;
-        s.auraBonus = 0.18f;
+        s.auraBonus = 0.24f;
+        s.healPerSecond = 3.0f;
         s.color = 0xFF6F7B52;
     }
 
-    // ---- 体 · 体测塔（用户文本中的“图”） ----------------------------------
+    // ---- 体 · 体测塔（肉盾 + 减伤光环） ------------------------------------
     {
         auto& s = table[indexOf(TowerKind::Physique)];
         s.kind = TowerKind::Physique;
         s.glyph = L"体";
         s.name = L"体测塔";
-        s.role = L"肉盾 · 拦截";
-        s.shortHint = L"620 血，替队友吃 BOSS 冲击";
-        s.description = L"高血量肉盾，减速周围怪物，并吸引 BOSS 的挂科冲击。";
+        s.role = L"肉盾 · 减伤光环";
+        s.shortHint = L"620 血，减伤 25% + 套护盾";
+        s.description = L"高血量肉盾，不攻击，给周围 1.6 格内的塔 25% 减伤，并每 4 秒套一层护盾。";
         s.cost = 100;
-        s.damage = 10.0f;
+        s.damage = 0.0f;
         s.interval = 1.35f;
         s.rangeCells = 1.35f;
-        s.slowPercent = 0.22f;
-        s.slowDuration = 1.2f;
+        s.slowPercent = 0.0f;
+        s.slowDuration = 0.0f;
         s.maxHp = 620;
-        s.taunt = true;
+        s.defenseAura = 0.25f;
+        s.defenseRangeCells = 1.6f;
+        s.shieldPerWave = 50;
+        s.shieldInterval = 4.0f;
         s.color = 0xFF8B6B4A;
     }
 
@@ -135,8 +140,8 @@ std::array<TowerStats, kKindCount> buildCatalog() {
         s.splashCells = 1.0f;
         s.maxHp = 140;
         s.color = 0xFFA65A44;
-        s.bonus[0] = 1.25f;
-        s.bonus[3] = 1.20f;
+        s.bonus.vsProcrastinator = 1.25f;
+        s.bonus.vsBoss = 1.20f;
     }
 
     // ---- 算法 · 数 + 码 ----------------------------------------------------
@@ -154,8 +159,8 @@ std::array<TowerStats, kKindCount> buildCatalog() {
         s.maxHp = 220;
         s.chain = true;
         s.color = 0xFF8E6A2D;
-        s.bonus[2] = 1.20f;
-        s.bonus[3] = 1.25f;
+        s.bonus.vsForgetful = 1.20f;
+        s.bonus.vsBoss = 1.25f;
     }
 
     // ---- 翻译 · 英 + 英 ----------------------------------------------------
@@ -165,17 +170,18 @@ std::array<TowerStats, kKindCount> buildCatalog() {
         s.glyph = L"翻译";
         s.name = L"翻译塔";
         s.role = L"眩晕 · 强控";
-        s.shortHint = L"减速 55% + 短暂眩晕";
-        s.description = L"命中后减速 55%，并让目标眩晕 0.35 秒，对瞌睡怪 +20%。";
-        s.damage = 22.0f;
+        s.shortHint = L"不攻击，范围减速 55% + 眩晕";
+        s.description = L"功能塔，不造成伤害，命中后放出范围光波，减速 55% 并眩晕 0.35 秒。";
+        s.damage = 0.0f;
         s.interval = 0.80f;
         s.rangeCells = 3.0f;
         s.slowPercent = 0.55f;
         s.slowDuration = 2.6f;
         s.stunDuration = 0.35f;
+        s.slowWaveCells = 2.0f;
+        s.stunWaveCells = 2.0f;
         s.maxHp = 260;
         s.color = 0xFF7D5870;
-        s.bonus[1] = 1.20f;
     }
 
     // ---- 真题 · 题 + 题 ----------------------------------------------------
@@ -193,8 +199,8 @@ std::array<TowerStats, kKindCount> buildCatalog() {
         s.splashCells = 1.8f;
         s.maxHp = 280;
         s.color = 0xFF9E4D3B;
-        s.bonus[0] = 1.35f;
-        s.bonus[3] = 1.55f;
+        s.bonus.vsProcrastinator = 1.35f;
+        s.bonus.vsBoss = 1.55f;
     }
 
     // ---- 综测 · 思 + 思 ----------------------------------------------------
@@ -203,17 +209,17 @@ std::array<TowerStats, kKindCount> buildCatalog() {
         s.kind = TowerKind::Comprehensive;
         s.glyph = L"综测";
         s.name = L"综测塔";
-        s.role = L"全图 · 增益";
-        s.shortHint = L"全图伤害 +32%，持续产灵感";
-        s.description = L"全图塔伤害 +32%，并且每 4.5 秒产出 2 点灵感。";
+        s.role = L"大范围 · 增益";
+        s.shortHint = L"范围更大：+32% 伤害并回血";
+        s.description = L"范围内塔伤害 +32%，每秒回复 6 点耐久，并且每 4.5 秒产出 2 点灵感。";
         s.damage = 0.0f;
-        s.rangeCells = 0.0f;
+        s.rangeCells = 4.5f;
         s.maxHp = 320;
         s.aura = true;
-        s.globalAura = true;
         s.auraBonus = 0.32f;
+        s.healPerSecond = 6.0f;
         s.generatesPoints = true;
-        s.pointsPerSecond = 2.0f / 4.5f;
+        s.pointsPerSecond = 1.0f / 5.0f;
         s.color = 0xFF5F7449;
     }
 
@@ -223,16 +229,19 @@ std::array<TowerStats, kKindCount> buildCatalog() {
         s.kind = TowerKind::Fitness;
         s.glyph = L"体测";
         s.name = L"体测塔";
-        s.role = L"超肉 · 定身";
-        s.shortHint = L"1500 血，大范围控场";
-        s.description = L"1500 血量，大范围减速 38%，每 5 秒定身周围怪物 0.6 秒。";
-        s.damage = 18.0f;
+        s.role = L"超肉 · 减伤光环";
+        s.shortHint = L"1500 血，减伤 40% + 套护盾";
+        s.description = L"1500 血量，不攻击，给周围 2.4 格内的塔 40% 减伤，并每 4 秒套一层护盾。";
+        s.damage = 0.0f;
         s.interval = 1.55f;
         s.rangeCells = 1.9f;
-        s.slowPercent = 0.38f;
-        s.slowDuration = 1.6f;
+        s.slowPercent = 0.0f;
+        s.slowDuration = 0.0f;
         s.maxHp = 1500;
-        s.taunt = true;
+        s.defenseAura = 0.40f;
+        s.defenseRangeCells = 2.4f;
+        s.shieldPerWave = 90;
+        s.shieldInterval = 4.0f;
         s.color = 0xFF765638;
     }
 
@@ -250,7 +259,7 @@ std::array<TowerStats, kKindCount> buildCatalog() {
         s.rangeCells = 2.2f;
         s.maxHp = 240;
         s.color = 0xFF3E6A6A;
-        s.bonus[2] = 1.20f;
+        s.bonus.vsForgetful = 1.20f;
     }
 
     return table;
@@ -304,14 +313,7 @@ float towerRangePx(TowerKind kind) {
 }
 
 float towerBonus(TowerKind tower, MonsterKind monster) {
-    int index = 0;
-    switch (monster) {
-        case MonsterKind::Procrastinator: index = 0; break;
-        case MonsterKind::Sleepy:         index = 1; break;
-        case MonsterKind::Forgetful:      index = 2; break;
-        case MonsterKind::Boss:           index = 3; break;
-    }
-    return towerStats(tower).bonus[index];
+    return towerStats(tower).bonus.forMonster(monster);
 }
 
 const std::vector<MergeRecipe>& mergeRecipes() {
@@ -347,15 +349,14 @@ bool findMerge(TowerKind a, TowerKind b, TowerKind& result,
 }
 
 int mergedSellValue(TowerKind kind) {
-    switch (kind) {
-        case TowerKind::Algorithm:     return 210;
-        case TowerKind::Translation:   return 180;
-        case TowerKind::RealQuestion:  return 230;
-        case TowerKind::Comprehensive: return 200;
-        case TowerKind::Fitness:       return 220;
-        case TowerKind::Program:       return 160;
-        default:                       return towerCost(kind);
+    // 合体塔的价值 = 两个素材塔造价之和（合体不花钱，卖出时再按 60% 返还）。
+    // 不再手写固定值：改基础塔造价后，这里会自动跟着变。
+    for (const auto& recipe : mergeRecipes()) {
+        if (recipe.result == kind) {
+            return towerCost(recipe.a) + towerCost(recipe.b);
+        }
     }
+    return towerCost(kind);
 }
 
 std::wstring recipeFormula(const MergeRecipe& recipe) {

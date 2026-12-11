@@ -36,6 +36,8 @@ struct Projectile {
     float slowPercent = 0.0f;
     float slowDuration = 0.0f;
     float stunDuration = 0.0f;
+    float slowWaveCells = 0.0f;   // 减速光波半径（格），0=单体
+    float stunWaveCells = 0.0f;   // 眩晕光波半径（格），0=单体
     bool critical = false;
     float life = 0.0f;
     float maxLife = 3.0f;
@@ -71,16 +73,13 @@ public:
     const std::vector<std::unique_ptr<Tower>>& towers() const { return towers_; }
     int count() const { return static_cast<int>(towers_.size()); }
 
-    // BOSS 优先攻击“体”系塔；没有嘲讽塔时返回最近的普通塔。
-    Tower* nearestTaunt(const Vec2& point, float maxDistance) const;
-
     // ---- 每帧更新 -----------------------------------------------------------
     void update(float dt, Map& map, MonsterManager& monsters, GameState& state,
                 Effects& effects);
 
     // ---- 绘制 ---------------------------------------------------------------
     void draw(Renderer& renderer, const Map& map, const GameState& state,
-              float time) const;
+              const MonsterManager& monsters, float time) const;
     void drawGhost(Renderer& renderer, const Map& map,
                    const GameState& state, float time) const;
 
@@ -103,6 +102,7 @@ private:
     void updateUtility(float dt, Map& map, MonsterManager& monsters,
                        GameState& state, Effects& effects);
     float auraMultiplierFor(const Tower& tower, const Map& map) const;
+    float defenseMultiplierFor(const Tower& tower, const Map& map) const;
     int bestTarget(const Tower& tower, const MonsterManager& monsters) const;
 
     int nextId_ = 1;

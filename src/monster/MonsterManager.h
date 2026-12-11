@@ -28,11 +28,19 @@ public:
     void reset();
 
     int spawn(MonsterKind kind, float hpScale = 1.0f,
-              float speedScale = 1.0f);
+              float speedScale = 1.0f, int route = 0, bool miniBoss = false);
+
+    // 波次等级：随波次给全体怪物“全面升级”（血 / 速）。
+    void setLevel(int level) { level_ = level; }
+    int level() const { return level_; }
+
+    // 瞌睡怪光环：返回附近塔攻速系数（1.0=正常，0.55=被严重拖慢）。
+    float drowsyFactor(const Vec2& p) const;
 
     void update(float dt, Map& map, GameState& state, Effects& effects,
                 TowerManager& towers);
-    void draw(Renderer& renderer, const Map& map, float time) const;
+    void draw(Renderer& renderer, const Map& map, int focusTargetId,
+              float time) const;
 
     // ---- 查询 ---------------------------------------------------------------
     int aliveCount() const;
@@ -62,6 +70,10 @@ private:
     void updateBoss(float dt, Map& map, GameState& state, Effects& effects,
                     TowerManager& towers);
     void updateForgetful(float dt, Effects& effects);
+    void updateMiniBoss(float dt, Map& map, GameState& state, Effects& effects,
+                        TowerManager& towers);
+    void miniBossAttack(Monster& monster, Map& map, GameState& state,
+                        Effects& effects, TowerManager& towers);
     void syncBossState(GameState& state) const;
     void onKilled(Monster& monster, GameState& state, Effects& effects);
     void onLeaked(Monster& monster, GameState& state, Effects& effects);
@@ -70,6 +82,7 @@ private:
 
     std::vector<Monster> monsters_;
     int nextId_ = 1;
+    int level_ = 1;
     float time_ = 0.0f;
     bool bossEnrageAnnounced_ = false;
     bool bossSummoned_ = false;

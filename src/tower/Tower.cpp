@@ -19,12 +19,27 @@ Tower::Tower(int id, TowerKind kind, const Cell& cell)
 
 void Tower::takeDamage(int amount) {
     if (!alive_) return;
-    hp_ -= std::max(0, amount);
+    int incoming = std::max(0, amount);
+    // 护盾先吸收伤害，剩余才扣血。
+    if (shield_ > 0) {
+        const int absorbed = std::min(shield_, incoming);
+        shield_ -= absorbed;
+        incoming -= absorbed;
+    }
+    hp_ -= incoming;
     flash_ = 0.35f;
     if (hp_ <= 0) {
         hp_ = 0;
         alive_ = false;
     }
+}
+
+void Tower::addShield(int amount) {
+    if (!alive_) return;
+    amount = std::max(0, amount);
+    // 叠加到最高值，不无限堆叠；护盾耗尽后可被下一次脉冲重新补上。
+    shield_ = std::max(shield_, amount);
+    shieldMax_ = std::max(shieldMax_, amount);
 }
 
 void Tower::heal(int amount) {

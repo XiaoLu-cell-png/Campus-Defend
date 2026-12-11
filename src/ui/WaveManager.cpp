@@ -1,5 +1,5 @@
 // =============================================================================
-//  WaveManager.cpp  ·  五波校园考试
+//  WaveManager.cpp  ·  八波校园考试 + 无尽模式
 //  ---------------------------------------------------------------------------
 //  刷怪不用“每帧刷一只”，而是计时器攒间隔：
 //      spawnTimer -= dt;  while (spawnTimer <= 0) { 刷; spawnTimer += interval; }
@@ -7,6 +7,7 @@
 // =============================================================================
 #include "WaveManager.h"
 
+#include "../core/Sound.h"
 #include "../core/Theme.h"
 #include "../monster/Effects.h"
 #include "../monster/MonsterManager.h"
@@ -20,60 +21,115 @@ namespace cwd {
 void WaveManager::buildPlans() {
     waves_.clear();
 
-    // 第 1 波：认识敌人。拖延怪多、瞌睡怪少，给玩家熟悉建造。
+    // 8 波校园考试。route 0=主路（上方入口），route 1=侧路（左方入口）。
+    // 怪物血量/移速还会随波次由 waveHpScale / waveSpeedScale 全面升级。
+
+    // 第 1 波：认识敌人。
     waves_.push_back({
         {
-            {MonsterKind::Procrastinator, 6, 1.05f, 1.00f, 1.00f},
-            {MonsterKind::Sleepy,         3, 1.65f, 0.90f, 0.92f}
+            {MonsterKind::Procrastinator, 6, 1.05f, 1.0f, 1.0f, 0},
+            {MonsterKind::Sleepy,         3, 1.65f, 1.0f, 1.0f, 0}
         },
         L"小试身手",
-        L"先放一座数塔和一座码塔，别急着合体"
+        L"先放数塔和码塔；瞌睡怪会拖慢周围塔攻速"
     });
 
-    // 第 2 波：失忆怪登场，纯减速开始不够用。
+    // 第 2 波：失忆怪登场，会群体净化 debuff。
     waves_.push_back({
         {
-            {MonsterKind::Procrastinator, 10, 0.92f, 1.10f, 1.02f},
-            {MonsterKind::Forgetful,       4, 1.90f, 1.10f, 1.00f},
-            {MonsterKind::Sleepy,          4, 1.75f, 1.10f, 0.94f}
+            {MonsterKind::Procrastinator, 10, 0.92f, 1.0f, 1.0f, 0},
+            {MonsterKind::Forgetful,       4, 1.90f, 1.0f, 1.0f, 0},
+            {MonsterKind::Sleepy,          4, 1.75f, 1.0f, 1.0f, 0}
         },
         L"失忆来袭",
-        L"失忆怪会清 debuff，补一座题塔做真伤害"
+        L"失忆怪会放净化光环，补一座题塔做真伤害"
     });
 
-    // 第 3 波：血厚 + 净化，逼玩家第一次合体。
+    // 第 3 波：侧门开启，怪分两路进攻。
     waves_.push_back({
         {
-            {MonsterKind::Sleepy,          6, 1.55f, 1.26f, 0.96f},
-            {MonsterKind::Forgetful,       8, 1.55f, 1.26f, 1.02f},
-            {MonsterKind::Procrastinator, 10, 0.75f, 1.26f, 1.04f}
+            {MonsterKind::Sleepy,          5, 1.55f, 1.0f, 1.0f, 0},
+            {MonsterKind::Procrastinator,  8, 0.80f, 1.0f, 1.0f, 0},
+            {MonsterKind::Forgetful,       5, 1.55f, 1.0f, 1.0f, 1},
+            {MonsterKind::Procrastinator,  6, 0.85f, 1.0f, 1.0f, 1}
         },
-        L"期中加压",
-        L"尝试「数 + 码 = 算法」，超远射程能救场"
+        L"侧门开启",
+        L"第二条路线开启，注意左下方侧门"
     });
 
-    // 第 4 波：BOSS 初登场，体测塔要提前准备。
+    // 第 4 波：BOSS 初登场。
     waves_.push_back({
         {
-            {MonsterKind::Boss,            1, 3.50f, 1.42f, 1.00f},
-            {MonsterKind::Procrastinator, 10, 0.86f, 1.42f, 1.05f},
-            {MonsterKind::Forgetful,       8, 1.45f, 1.42f, 1.03f},
-            {MonsterKind::Sleepy,          4, 1.60f, 1.42f, 0.98f}
+            {MonsterKind::Boss,            1, 3.50f, 1.0f, 1.0f, 0},
+            {MonsterKind::Procrastinator,  8, 0.86f, 1.0f, 1.0f, 0},
+            {MonsterKind::Sleepy,          4, 1.60f, 1.0f, 1.0f, 0},
+            {MonsterKind::Forgetful,       6, 1.45f, 1.0f, 1.0f, 1},
+            {MonsterKind::Procrastinator,  6, 0.86f, 1.0f, 1.0f, 1}
         },
         L"挂科预警",
-        L"BOSS 会拆塔：体 + 体 = 体测，1500 血替队友挡刀"
+        L"BOSS 会拆塔：体测塔给周围减伤，思塔回血"
     });
 
-    // 第 5 波：双 BOSS + 混合潮，考验收官能力。
+    // 第 5 波：混合潮。
     waves_.push_back({
         {
-            {MonsterKind::Boss,            2, 4.00f, 1.58f, 1.02f},
-            {MonsterKind::Forgetful,      10, 1.25f, 1.58f, 1.06f},
-            {MonsterKind::Sleepy,         10, 1.35f, 1.58f, 1.00f},
-            {MonsterKind::Procrastinator, 12, 0.68f, 1.58f, 1.08f}
+            {MonsterKind::Sleepy,          6, 1.35f, 1.0f, 1.0f, 0},
+            {MonsterKind::Forgetful,       6, 1.40f, 1.0f, 1.0f, 0},
+            {MonsterKind::Procrastinator,  8, 0.75f, 1.0f, 1.0f, 0},
+            {MonsterKind::Forgetful,       6, 1.40f, 1.0f, 1.0f, 1},
+            {MonsterKind::Procrastinator,  8, 0.75f, 1.0f, 1.0f, 1}
+        },
+        L"期中加压",
+        L"试试「数 + 码 = 算法」，或用瞄准镜集火"
+    });
+
+    // 第 6 波：双 BOSS 分路推进，首只小 BOSS 登场。
+    waves_.push_back({
+        {
+            {MonsterKind::Boss,            1, 4.00f, 1.0f, 1.0f, 0},
+            {MonsterKind::Forgetful,       8, 1.25f, 1.0f, 1.0f, 0},
+            {MonsterKind::Procrastinator,  8, 0.72f, 1.0f, 1.0f, 0},
+            {MonsterKind::Sleepy,          1, 2.00f, 1.0f, 1.0f, 0, true},
+            {MonsterKind::Boss,            1, 4.00f, 1.0f, 1.0f, 1},
+            {MonsterKind::Sleepy,          6, 1.45f, 1.0f, 1.0f, 1},
+            {MonsterKind::Procrastinator,  8, 0.72f, 1.0f, 1.0f, 1}
+        },
+        L"双线 BOSS",
+        L"困小BOSS登场：会拖慢附近塔，优先集火"
+    });
+
+    // 第 7 波：期末决战，忘 / 拖小 BOSS 双路夹击。
+    waves_.push_back({
+        {
+            {MonsterKind::Sleepy,          8, 1.30f, 1.0f, 1.0f, 0},
+            {MonsterKind::Forgetful,       8, 1.30f, 1.0f, 1.0f, 0},
+            {MonsterKind::Procrastinator, 10, 0.66f, 1.0f, 1.0f, 0},
+            {MonsterKind::Forgetful,       1, 2.00f, 1.0f, 1.0f, 0, true},
+            {MonsterKind::Forgetful,       8, 1.30f, 1.0f, 1.0f, 1},
+            {MonsterKind::Procrastinator,  1, 2.00f, 1.0f, 1.0f, 1, true},
+            {MonsterKind::Sleepy,          6, 1.35f, 1.0f, 1.0f, 1},
+            {MonsterKind::Procrastinator, 10, 0.66f, 1.0f, 1.0f, 1}
         },
         L"期末决战",
-        L"双 BOSS！把真题塔和算法塔堆在最后一个拐角"
+        L"忘小BOSS免疫控制，拖小BOSS会召唤拖延怪"
+    });
+
+    // 第 8 波：毕业答辩，双 BOSS + 三种小 BOSS + 全怪总攻。
+    waves_.push_back({
+        {
+            {MonsterKind::Boss,            1, 4.20f, 1.0f, 1.0f, 0},
+            {MonsterKind::Forgetful,      10, 1.20f, 1.0f, 1.0f, 0},
+            {MonsterKind::Sleepy,          8, 1.30f, 1.0f, 1.0f, 0},
+            {MonsterKind::Procrastinator, 12, 0.62f, 1.0f, 1.0f, 0},
+            {MonsterKind::Sleepy,          1, 2.00f, 1.0f, 1.0f, 0, true},
+            {MonsterKind::Forgetful,       1, 2.00f, 1.0f, 1.0f, 0, true},
+            {MonsterKind::Boss,            1, 4.20f, 1.0f, 1.0f, 1},
+            {MonsterKind::Forgetful,      10, 1.20f, 1.0f, 1.0f, 1},
+            {MonsterKind::Procrastinator,  1, 2.00f, 1.0f, 1.0f, 1, true},
+            {MonsterKind::Procrastinator, 12, 0.62f, 1.0f, 1.0f, 1}
+        },
+        L"毕业答辩",
+        L"最终一波！小 BOSS 与双大 BOSS 齐出，守住答卷"
     });
 }
 
@@ -89,6 +145,7 @@ void WaveManager::reset(GameState& state) {
     stateInPrep_ = true;
     active_ = false;
     finished_ = false;
+    endless_ = false;
 
     state.totalWaves = totalWaves();
     state.waveNo = 1;
@@ -111,7 +168,7 @@ void WaveManager::update(float dt, GameState& state, MonsterManager& monsters,
         state.prepTimer = prepTimer_;
         state.inPrep = true;
         if (prepTimer_ <= 0.0f) {
-            beginWave(state, effects, map);
+            beginWave(state, monsters, effects, map);
         }
         // 准备阶段也同步剩余，避免 UI 显示上一波遗留数
         state.remain = std::max(0, quota_ - spawnedTotal_) +
@@ -144,7 +201,8 @@ void WaveManager::update(float dt, GameState& state, MonsterManager& monsters,
         state.points += award;
         state.score += 100 * clearedWave;
 
-        if (waveIndex_ + 1 >= totalWaves()) {
+        const bool lastWave = (waveIndex_ + 1 >= totalWaves());
+        if (lastWave && !endless_) {
             finished_ = true;
             stateInPrep_ = false;
             state.allWavesCleared = true;
@@ -161,8 +219,14 @@ void WaveManager::update(float dt, GameState& state, MonsterManager& monsters,
                              L" 波守住　+" + std::to_wstring(award) + L" 灵感",
                          3.0f);
         state.toast(waves_[waveIndex_].hint, 3.4f);
+        sound::waveCleared();
 
         ++waveIndex_;
+        if (endless_) {
+            // 无尽模式：动态生成下一波，怪物血量/移速随波次持续上升。
+            waves_.push_back(makeEndlessWave(waveIndex_ + 1));
+            state.totalWaves = totalWaves();
+        }
         beginPreparation(state, config::kBetweenPrep);
         effects.ring({config::kMapX + 4.5f * config::kCell,
                       config::kMapY + 2.5f * config::kCell},
@@ -186,12 +250,16 @@ void WaveManager::beginPreparation(GameState& state, float seconds) {
     state.remain = quota_;
     state.inPrep = true;
     state.prepTimer = prepTimer_;
-    state.showBanner(L"第 " + std::to_wstring(waveIndex_ + 1) + L" 波 · 准备",
+    state.showBanner(endless_
+                         ? L"无尽 · 第 " + std::to_wstring(waveIndex_ + 1) +
+                               L" 波 · 准备"
+                         : L"第 " + std::to_wstring(waveIndex_ + 1) +
+                               L" 波 · 准备",
                      2.2f);
 }
 
-void WaveManager::beginWave(GameState& state, Effects& effects,
-                            const Map& map) {
+void WaveManager::beginWave(GameState& state, MonsterManager& monsters,
+                            Effects& effects, const Map& map) {
     stateInPrep_ = false;
     active_ = true;
     groupIndex_ = 0;
@@ -199,6 +267,9 @@ void WaveManager::beginWave(GameState& state, Effects& effects,
     spawnedTotal_ = 0;
     quota_ = planQuota(waves_[waveIndex_]);
     spawnTimer_ = 0.0f;
+
+    // 随波次给全体怪物“全面升级”。
+    monsters.setLevel(waveIndex_ + 1);
 
     state.inPrep = false;
     state.prepTimer = 0.0f;
@@ -208,15 +279,30 @@ void WaveManager::beginWave(GameState& state, Effects& effects,
     state.remain = quota_;
 
     const WavePlan& plan = waves_[waveIndex_];
-    state.showBanner(L"第 " + std::to_wstring(waveIndex_ + 1) + L" 波 · " +
-                         plan.title,
+    state.showBanner(endless_
+                         ? plan.title
+                         : L"第 " + std::to_wstring(waveIndex_ + 1) + L" 波 · " +
+                               plan.title,
                      2.8f);
     state.toast(plan.hint, 3.6f);
 
-    const Vec2 entry = map.pointAtDistance(0.0f);
-    effects.ring(entry, 8.0f, 86.0f, withAlpha(theme::kRed, 0.65f), 0.55f,
-                 2.5f);
+    // 在每个实际使用的入口都打一个开波提示环。
+    for (int route = 0; route < map.routeCount(); ++route) {
+        bool used = false;
+        for (const auto& group : plan.groups) {
+            if (group.route == route) {
+                used = true;
+                break;
+            }
+        }
+        if (!used) continue;
+        const Vec2 entry = map.pointAtDistance(route, 0.0f);
+        effects.ring(entry, 8.0f, 86.0f,
+                     withAlpha(route == 0 ? theme::kRed : theme::kBlue, 0.65f),
+                     0.55f, 2.5f);
+    }
     effects.screenShake(2.4f, 0.3f);
+    sound::waveStart();
 }
 
 bool WaveManager::spawnNext(GameState& state, MonsterManager& monsters,
@@ -226,10 +312,11 @@ bool WaveManager::spawnNext(GameState& state, MonsterManager& monsters,
     if (!group) return false;
 
     const int id = monsters.spawn(group->kind, group->hpScale,
-                                  group->speedScale);
+                                  group->speedScale, group->route,
+                                  group->miniBoss);
     if (id < 0) return false;
 
-    const Vec2 entry = map.pointAtDistance(0.0f);
+    const Vec2 entry = map.pointAtDistance(group->route, 0.0f);
     effects.ring(entry, 2.0f, 24.0f,
                  withAlpha(monsterStats(group->kind).color, 0.35f), 0.3f, 1.0f);
 
@@ -259,20 +346,109 @@ const WaveManager::SpawnGroup* WaveManager::activeGroup() const {
     return &groups[groupIndex_];
 }
 
-bool WaveManager::skipPreparation(GameState& state, Effects& effects,
-                                  const Map& map) {
+int WaveManager::skipReward() const {
+    if (!stateInPrep_ || finished_) return 0;
+    return config::kSkipBase +
+           static_cast<int>(std::lround(prepTimer_ * config::kSkipPerSec));
+}
+
+bool WaveManager::skipPreparation(GameState& state, MonsterManager& monsters,
+                                  Effects& effects, const Map& map) {
     if (!stateInPrep_ || finished_) return false;
 
-    state.points += static_cast<int>(config::kSkipBonus);
+    const int reward = skipReward();
+    state.points += reward;
     state.score += 20;
     effects.floatingText({config::kMapX + 4.5f * config::kCell,
                           config::kMapY + 1.5f * config::kCell},
-                         L"+" + std::to_wstring(
-                                     static_cast<int>(config::kSkipBonus)) +
-                             L" 提前开波",
+                         L"+" + std::to_wstring(reward) + L" 提前开波",
                          theme::kGoldDeep, 13.0f, 28.0f);
-    beginWave(state, effects, map);
+    beginWave(state, monsters, effects, map);
     return true;
+}
+
+void WaveManager::startEndless(GameState& state) {
+    if (!finished_ || endless_) return;
+    endless_ = true;
+    finished_ = false;
+    state.endless = true;
+    state.allWavesCleared = false;
+
+    // 清场后 waveIndex_ 停在第 8 波，推进到第 9 波并生成无尽首波。
+    ++waveIndex_;
+    waves_.push_back(makeEndlessWave(waveIndex_ + 1));
+    state.totalWaves = totalWaves();
+    beginPreparation(state, config::kBetweenPrep);
+}
+
+WaveManager::WavePlan WaveManager::makeEndlessWave(int waveNumber) const {
+    WavePlan plan;
+
+    // 第 20 波起进入 Boss Rush：全是大 BOSS + 逐渐增多的小 BOSS，不再刷普通怪。
+    if (waveNumber >= 20) {
+        const int e = waveNumber - 20;
+        const int bossPerRoute = 1 + e / 5;   // 大 BOSS 每 5 波 +1
+        const int miniPerRoute = 1 + e / 2;   // 小 BOSS 每 2 波 +1（逐渐增多）
+
+        plan.title = L"无尽 · 第 " + std::to_wstring(waveNumber) + L" 波 · BOSS 车轮战";
+        plan.hint = L"全是大 BOSS 与逐渐增多的小 BOSS，撑得越久分数越高";
+
+        const MonsterKind kinds[3] = {MonsterKind::Sleepy,
+                                      MonsterKind::Procrastinator,
+                                      MonsterKind::Forgetful};
+        for (int route = 0; route < 2; ++route) {
+            for (int b = 0; b < bossPerRoute; ++b) {
+                plan.groups.push_back(
+                    {MonsterKind::Boss, 1, 4.0f, 1.0f, 1.0f, route});
+            }
+            for (int m = 0; m < miniPerRoute; ++m) {
+                plan.groups.push_back(
+                    {kinds[(e + m) % 3], 1, 2.0f, 1.0f, 1.0f, route, true});
+            }
+        }
+        return plan;
+    }
+
+    // 第 9~19 波：混合升级波。
+    plan.title = L"无尽 · 第 " + std::to_wstring(waveNumber) + L" 波";
+    plan.hint = L"难度持续上升，撑得越久分数越高";
+
+    const int e = std::max(0, waveNumber - 9); // 无尽推进数
+    const bool boss = (e % 2 == 0);            // 每两波一只 BOSS
+    const int extra = std::min(e, 12);         // 额外杂兵，封顶防爆上限
+    const float interval =
+        std::max(0.30f, 0.62f - 0.02f * static_cast<float>(e));
+
+    // 主路（route 0）
+    plan.groups.push_back({MonsterKind::Procrastinator, 10 + extra, interval,
+                           1.0f, 1.0f, 0});
+    plan.groups.push_back(
+        {MonsterKind::Sleepy, 6 + extra / 2, 1.30f, 1.0f, 1.0f, 0});
+    plan.groups.push_back(
+        {MonsterKind::Forgetful, 6 + extra / 2, 1.20f, 1.0f, 1.0f, 0});
+    if (boss) {
+        plan.groups.push_back({MonsterKind::Boss, 1, 4.0f, 1.0f, 1.0f, 0});
+    }
+
+    // 小 BOSS：每隔几波在主路出一只，种类按 困/拖/忘 轮换。
+    if (e % 3 == 0) {
+        const MonsterKind kinds[3] = {MonsterKind::Sleepy,
+                                      MonsterKind::Procrastinator,
+                                      MonsterKind::Forgetful};
+        plan.groups.push_back(
+            {kinds[(e / 3) % 3], 1, 2.0f, 1.0f, 1.0f, 0, true});
+    }
+
+    // 侧路（route 1）
+    plan.groups.push_back({MonsterKind::Procrastinator, 8 + extra, interval,
+                           1.0f, 1.0f, 1});
+    plan.groups.push_back(
+        {MonsterKind::Forgetful, 6 + extra / 2, 1.20f, 1.0f, 1.0f, 1});
+    if (boss) {
+        plan.groups.push_back({MonsterKind::Boss, 1, 4.0f, 1.0f, 1.0f, 1});
+    }
+
+    return plan;
 }
 
 std::wstring WaveManager::nextSpawnHint() const {

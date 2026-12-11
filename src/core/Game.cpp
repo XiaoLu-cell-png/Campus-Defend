@@ -7,6 +7,7 @@
 // =============================================================================
 #include "Game.h"
 
+#include "../core/Sound.h"
 #include "../core/Theme.h"
 #include "../tower/TowerCatalog.h"
 
@@ -74,6 +75,15 @@ void Game::resetSession(bool startImmediately) {
 
 void Game::startGame() {
     resetSession(true);
+}
+
+void Game::startEndless() {
+    state_.phase = Phase::Running;
+    state_.buildKind = TowerKind::None;
+    state_.tool = ToolMode::None;
+    state_.selectedCell = {-1, -1};
+    state_.helpOpen = false;
+    waves_.startEndless(state_);
 }
 
 int Game::run() {
@@ -226,6 +236,15 @@ void Game::handleInput() {
     if (keyPressed(VK_F3, prevF3_)) {
         showFps_ = !showFps_;
     }
+    if (keyPressed(VK_F4, prevF4_)) {
+        const bool muted = !sound::isMuted();
+        sound::setMuted(muted);
+        state_.toast(muted ? L"音效已关闭（按 F4 开启）" : L"音效已开启", 1.6f);
+    }
+    if (keyPressed('F', prevF_)) {
+        state_.speedLevel = (state_.speedLevel % 3) + 1;
+        state_.toast(L"游戏速度 ×" + std::to_wstring(state_.speedLevel), 1.4f);
+    }
     if (keyPressed(VK_ESCAPE, prevEsc_)) {
         if (state_.helpOpen) {
             state_.helpOpen = false;
@@ -246,6 +265,7 @@ void Game::handleInput() {
             state_.helpOpen = false;
         } else if (state_.phase == Phase::Running) {
             state_.buildKind = TowerKind::None;
+            state_.tool = ToolMode::None;
             state_.selectedCell = {-1, -1};
         }
     }
@@ -269,11 +289,35 @@ void Game::handleCanvasClick(const Vec2& point, bool rightButton) {
     if (!state_.pointerOnMap) return;
     if (!state_.hoverCell.valid()) return;
 
+    // 瞄准镜工具：点击路上的怪物，指挥全场塔集火。
+    if (state_.tool == ToolMode::Scope) {
+        const Monster* target = monsters_.monsterAt(point);
+        if (target) {
+            state_.focusTargetId = target->id();
+            state_.toast(L"集火目标已标记：" + target->name(), 1.8f);
+            effects_.ring(target->position(), 10.0f, 44.0f,
+                          withAlpha(theme::kRed, 0.8f), 0.4f, 2.0f);
+        } else {
+            state_.toast(L"瞄准镜：点击路上的怪物来集火", 1.6f);
+        }
+        return;
+    }
+
     handleMapClick(state_.hoverCell);
 }
 
 void Game::handleMapClick(const Cell& cell) {
     Tower* existing = towers_.find(cell);
+
+    // 铲子工具：点击塔直接拆除并返还灵感。
+    if (state_.tool == ToolMode::Shovel) {
+        if (existing) {
+            towers_.sell(map_, cell, state_, effects_);
+        } else {
+            state_.toast(L"铲子：点击地图上的塔来拆除", 1.6f);
+        }
+        return;
+    }
 
     if (state_.buildKind != TowerKind::None) {
         if (existing) {
@@ -326,6 +370,9 @@ void Game::applyAction(UiAction action) {
         case UiAction::Restart:
             resetSession(true);
             break;
+        case UiAction::StartEndless:
+            startEndless();
+            break;
         case UiAction::TogglePause:
             if (state_.phase == Phase::Running) {
                 state_.phase = Phase::Paused;
@@ -340,7 +387,11 @@ void Game::applyAction(UiAction action) {
             }
             break;
         case UiAction::SkipPrep:
-            waves_.skipPreparation(state_, effects_, map_);
+            waves_.skipPreparation(state_, monsters_, effects_, map_);
+            break;
+        case UiAction::ToggleSpeed:
+            state_.speedLevel = (state_.speedLevel % 3) + 1;
+            state_.toast(L"游戏速度 ×" + std::to_wstring(state_.speedLevel), 1.4f);
             break;
         case UiAction::SellSelected:
             if (state_.selectedCell.valid()) {
@@ -370,10 +421,12 @@ void Game::update(float dt) {
 
     state_.elapsed += dt;
 
-    waves_.update(dt, state_, monsters_, effects_, map_);
-    monsters_.update(dt, map_, state_, effects_, towers_);
-    towers_.update(dt, map_, monsters_, state_, effects_);
-    effects_.update(dt);
+    // 加速只作用于模拟，不影响 HUD 计时与视觉动画。
+    const float sdt = dt * static_cast<float>(state_.speedLevel);
+    waves_.update(sdt, state_, monsters_, effects_, map_);
+    monsters_.update(sdt, map_, state_, effects_, towers_);
+    towers_.update(sdt, map_, monsters_, state_, effects_);
+    effects_.update(sdt);
 
     checkEnd();
 }
@@ -389,6 +442,7 @@ void Game::checkEnd() {
         state_.helpOpen = false;
         effects_.screenShake(14.0f, 0.6f);
         state_.toast(L"答卷耐久归零……", 3.0f);
+        sound::defeat();
         return;
     }
 
@@ -399,6 +453,7 @@ void Game::checkEnd() {
         state_.selectedCell = {-1, -1};
         state_.helpOpen = false;
         state_.toast(L"全部波次完成，答卷守住！", 3.0f);
+        sound::victory();
     }
 }
 
@@ -438,8 +493,8 @@ void Game::render() {
 
     mapRenderer_.draw(renderer_, map_, time_,
                       preview.active ? &preview : nullptr);
-    towers_.draw(renderer_, map_, state_, time_);
-    monsters_.draw(renderer_, map_, time_);
+    towers_.draw(renderer_, map_, state_, monsters_, time_);
+    monsters_.draw(renderer_, map_, state_.focusTargetId, time_);
     effects_.draw(renderer_, time_);
     ui_.draw(renderer_, state_, map_, towers_, waves_, mouse_, time_);
 

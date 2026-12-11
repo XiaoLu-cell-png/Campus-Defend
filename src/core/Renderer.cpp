@@ -29,6 +29,13 @@ GpRectF toGp(const RectF& r) {
 
 ULONG_PTR g_gdiplusToken = 0;
 
+// 内部渲染倍率：1× 直接按 1440×810 设计画布渲染。
+// GDI+ 是软件渲染，2× 超采样意味着每帧 4 倍像素，是卡顿的最大来源；
+// 降到 1× 后像素量降为 1/4，换大窗口时文字略微软一点，但帧率显著提升。
+constexpr float kRenderScale = 1.0f;
+constexpr int kBufferW = static_cast<int>(theme::kCanvasW * kRenderScale);
+constexpr int kBufferH = static_cast<int>(theme::kCanvasH * kRenderScale);
+
 Color toColor(std::uint32_t argb) {
     return Color(argb);
 }
@@ -55,9 +62,8 @@ void setupPen(Pen& pen, float width, bool dashed) {
     pen.SetStartCap(LineCapRound);
     pen.SetEndCap(LineCapRound);
     pen.SetLineJoin(LineJoinRound);
-    if (dashed) {
-        pen.SetDashStyle(DashStyleDash);
-    }
+    // 复用同一个 Pen 时必须显式复位，否则虚线会“传染”给实线。
+    pen.SetDashStyle(dashed ? DashStyleDash : DashStyleSolid);
 }
 
 std::vector<std::wstring> splitLines(const std::wstring& text) {
@@ -96,13 +102,15 @@ void shutdownGdiplus() {
 // -----------------------------------------------------------------------------
 // 构造 / 析构
 // -----------------------------------------------------------------------------
-Renderer::Renderer() {
+Renderer::Renderer()
+    : brush_(Gdiplus::Color(0, 0, 0)),
+      pen_(Gdiplus::Color(0, 0, 0), 1.0f) {
     // 直接画到 32 位 DIB：这样最后上屏可以用 GDI 的 BitBlt/StretchBlt，
     // 比 GDI+ 的 DrawImage 快一个数量级（实测 35ms -> 2ms）。
     BITMAPINFO bmi{};
     bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    bmi.bmiHeader.biWidth = theme::kCanvasW;
-    bmi.bmiHeader.biHeight = -theme::kCanvasH;
+    bmi.bmiHeader.biWidth = kBufferW;
+    bmi.bmiHeader.biHeight = -kBufferH;
     bmi.bmiHeader.biPlanes = 1;
     bmi.bmiHeader.biBitCount = 32;
     bmi.bmiHeader.biCompression = BI_RGB;
@@ -128,6 +136,10 @@ Renderer::~Renderer() {
         delete item.second;
     }
     fonts_.clear();
+    for (auto& item : formats_) {
+        delete item.second;
+    }
+    formats_.clear();
     delete graphics_;
     graphics_ = nullptr;
     if (memDC_) {
@@ -149,10 +161,13 @@ void Renderer::beginFrame(std::uint32_t clear) {
     graphics_->ResetClip();
     graphics_->Clear(toColor(clear));
     graphics_->SetSmoothingMode(SmoothingModeAntiAlias);
-    graphics_->SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
+    graphics_->SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
     graphics_->SetCompositingQuality(CompositingQualityHighSpeed);
     graphics_->SetInterpolationMode(InterpolationModeNearestNeighbor);
     graphics_->SetPixelOffsetMode(PixelOffsetModeHighSpeed);
+    // 设计坐标（1440×810）→ 2× 物理像素，最后再下采样上屏。
+    graphics_->ResetTransform();
+    graphics_->ScaleTransform(kRenderScale, kRenderScale);
 }
 
 void Renderer::endFrame(HDC target, int windowW, int windowH) {
@@ -182,22 +197,22 @@ void Renderer::endFrame(HDC target, int windowW, int windowH) {
     }
     DeleteObject(back);
 
-    if (dw == theme::kCanvasW && dh == theme::kCanvasH) {
+    if (dw == kBufferW && dh == kBufferH) {
         BitBlt(target, dx, dy, dw, dh, memDC_, 0, 0, SRCCOPY);
     } else {
-        SetStretchBltMode(target, HALFTONE);
+        // COLORONCOLOR 比 HALFTONE 快得多，适合缩放上屏；画面略硬但换流畅。
+        SetStretchBltMode(target, COLORONCOLOR);
         SetBrushOrgEx(target, 0, 0, nullptr);
         StretchBlt(target, dx, dy, dw, dh, memDC_, 0, 0,
-                   theme::kCanvasW, theme::kCanvasH, SRCCOPY);
+                   kBufferW, kBufferH, SRCCOPY);
     }
 }
 
 void Renderer::drawFrom(const Renderer& source, const RectF& dest) {
+    (void)dest;
     if (!memDC_ || !source.memDC_) return;
-    const int w = static_cast<int>(dest.w + 0.5f);
-    const int h = static_cast<int>(dest.h + 0.5f);
-    BitBlt(memDC_, static_cast<int>(dest.x), static_cast<int>(dest.y),
-           w, h, source.memDC_, 0, 0, SRCCOPY);
+    // 两张画布都是 kBufferW×kBufferH 的 2× 缓冲，直接整块拷贝。
+    BitBlt(memDC_, 0, 0, kBufferW, kBufferH, source.memDC_, 0, 0, SRCCOPY);
 }
 
 // -----------------------------------------------------------------------------
@@ -254,6 +269,17 @@ void Renderer::makeFormat(StringFormat& format, TextAlign align,
     }
 }
 
+StringFormat* Renderer::format(TextAlign align, TextVAlign valign, bool wrap) {
+    const FormatKey key{align, valign, wrap};
+    auto it = formats_.find(key);
+    if (it != formats_.end()) return it->second;
+
+    auto* created = new StringFormat();
+    makeFormat(*created, align, valign, wrap);
+    formats_[key] = created;
+    return created;
+}
+
 void Renderer::drawTextInternal(const std::wstring& content,
                                 const RectF& rect, float size,
                                 std::uint32_t color, TextAlign align,
@@ -262,10 +288,9 @@ void Renderer::drawTextInternal(const std::wstring& content,
     if (!graphics_ || content.empty()) return;
     (void)lineFactor;
     Font* f = font(family, size, bold, false);
-    SolidBrush brush(toColor(color));
-    StringFormat format;
-    makeFormat(format, align, valign, wrap);
-    graphics_->DrawString(content.c_str(), -1, f, toGp(rect), &format, &brush);
+    brush_.SetColor(toColor(color));
+    graphics_->DrawString(content.c_str(), -1, f, toGp(rect),
+                          format(align, valign, wrap), &brush_);
 }
 
 // -----------------------------------------------------------------------------
@@ -273,8 +298,8 @@ void Renderer::drawTextInternal(const std::wstring& content,
 // -----------------------------------------------------------------------------
 void Renderer::fillRect(const RectF& r, std::uint32_t color) {
     if (!graphics_ || r.w <= 0 || r.h <= 0) return;
-    SolidBrush brush(toColor(color));
-    graphics_->FillRectangle(&brush, toGp(r));
+    brush_.SetColor(toColor(color));
+    graphics_->FillRectangle(&brush_, toGp(r));
 }
 
 void Renderer::fillRoundRect(const RectF& r, float radius,
@@ -282,8 +307,8 @@ void Renderer::fillRoundRect(const RectF& r, float radius,
     if (!graphics_ || r.w <= 0 || r.h <= 0) return;
     GraphicsPath path;
     buildRoundPath(path, r, radius);
-    SolidBrush brush(toColor(color));
-    graphics_->FillPath(&brush, &path);
+    brush_.SetColor(toColor(color));
+    graphics_->FillPath(&brush_, &path);
 }
 
 void Renderer::gradientRect(const RectF& r, std::uint32_t top,
@@ -306,9 +331,9 @@ void Renderer::gradientRoundRect(const RectF& r, float radius,
 
 void Renderer::strokeRect(const RectF& r, std::uint32_t color, float width) {
     if (!graphics_ || r.w <= 0 || r.h <= 0) return;
-    Pen pen(toColor(color), width);
-    setupPen(pen, width, false);
-    graphics_->DrawRectangle(&pen, toGp(r));
+    pen_.SetColor(toColor(color));
+    setupPen(pen_, width, false);
+    graphics_->DrawRectangle(&pen_, toGp(r));
 }
 
 void Renderer::strokeRoundRect(const RectF& r, float radius,
@@ -316,9 +341,9 @@ void Renderer::strokeRoundRect(const RectF& r, float radius,
     if (!graphics_ || r.w <= 0 || r.h <= 0) return;
     GraphicsPath path;
     buildRoundPath(path, r, radius);
-    Pen pen(toColor(color), width);
-    setupPen(pen, width, false);
-    graphics_->DrawPath(&pen, &path);
+    pen_.SetColor(toColor(color));
+    setupPen(pen_, width, false);
+    graphics_->DrawPath(&pen_, &path);
 }
 
 void Renderer::dashedRoundRect(const RectF& r, float radius,
@@ -326,89 +351,89 @@ void Renderer::dashedRoundRect(const RectF& r, float radius,
     if (!graphics_ || r.w <= 0 || r.h <= 0) return;
     GraphicsPath path;
     buildRoundPath(path, r, radius);
-    Pen pen(toColor(color), width);
-    setupPen(pen, width, true);
+    pen_.SetColor(toColor(color));
+    setupPen(pen_, width, true);
     if (dash > 0.0f) {
         const REAL pattern[] = {dash, dash * 0.9f};
-        pen.SetDashPattern(pattern, 2);
+        pen_.SetDashPattern(pattern, 2);
     }
-    graphics_->DrawPath(&pen, &path);
+    graphics_->DrawPath(&pen_, &path);
 }
 
 void Renderer::fillCircle(Vec2 center, float radius, std::uint32_t color) {
     if (!graphics_ || radius <= 0) return;
-    SolidBrush brush(toColor(color));
-    graphics_->FillEllipse(&brush, center.x - radius, center.y - radius,
+    brush_.SetColor(toColor(color));
+    graphics_->FillEllipse(&brush_, center.x - radius, center.y - radius,
                            radius * 2.0f, radius * 2.0f);
 }
 
 void Renderer::fillEllipse(const RectF& r, std::uint32_t color) {
     if (!graphics_ || r.w <= 0 || r.h <= 0) return;
-    SolidBrush brush(toColor(color));
-    graphics_->FillEllipse(&brush, toGp(r));
+    brush_.SetColor(toColor(color));
+    graphics_->FillEllipse(&brush_, toGp(r));
 }
 
 void Renderer::strokeCircle(Vec2 center, float radius, std::uint32_t color,
                             float width) {
     if (!graphics_ || radius <= 0) return;
-    Pen pen(toColor(color), width);
-    setupPen(pen, width, false);
-    graphics_->DrawEllipse(&pen, center.x - radius, center.y - radius,
+    pen_.SetColor(toColor(color));
+    setupPen(pen_, width, false);
+    graphics_->DrawEllipse(&pen_, center.x - radius, center.y - radius,
                            radius * 2.0f, radius * 2.0f);
 }
 
 void Renderer::strokeEllipse(const RectF& r, std::uint32_t color, float width) {
     if (!graphics_ || r.w <= 0 || r.h <= 0) return;
-    Pen pen(toColor(color), width);
-    setupPen(pen, width, false);
-    graphics_->DrawEllipse(&pen, toGp(r));
+    pen_.SetColor(toColor(color));
+    setupPen(pen_, width, false);
+    graphics_->DrawEllipse(&pen_, toGp(r));
 }
 
 void Renderer::line(Vec2 a, Vec2 b, std::uint32_t color, float width,
                     bool dashed, float dash) {
     if (!graphics_) return;
-    Pen pen(toColor(color), width);
-    setupPen(pen, width, dashed);
+    pen_.SetColor(toColor(color));
+    setupPen(pen_, width, dashed);
     if (dashed && dash > 0.0f) {
         const REAL pattern[] = {dash, dash * 0.9f};
-        pen.SetDashPattern(pattern, 2);
+        pen_.SetDashPattern(pattern, 2);
     }
-    graphics_->DrawLine(&pen, PointF(a.x, a.y), PointF(b.x, b.y));
+    graphics_->DrawLine(&pen_, PointF(a.x, a.y), PointF(b.x, b.y));
 }
 
 void Renderer::polyline(const std::vector<Vec2>& pts, std::uint32_t color,
                         float width, bool closed, bool dashed) {
     if (!graphics_ || pts.size() < 2) return;
-    Pen pen(toColor(color), width);
-    setupPen(pen, width, dashed);
+    pen_.SetColor(toColor(color));
+    setupPen(pen_, width, dashed);
     std::vector<PointF> points;
     points.reserve(pts.size());
     for (const auto& p : pts) points.emplace_back(p.x, p.y);
     if (closed) {
-        graphics_->DrawPolygon(&pen, points.data(),
+        graphics_->DrawPolygon(&pen_, points.data(),
                                static_cast<INT>(points.size()));
     } else {
-        graphics_->DrawLines(&pen, points.data(),
+        graphics_->DrawLines(&pen_, points.data(),
                              static_cast<INT>(points.size()));
     }
 }
 
 void Renderer::fillPolygon(const std::vector<Vec2>& pts, std::uint32_t color) {
     if (!graphics_ || pts.size() < 3) return;
-    SolidBrush brush(toColor(color));
+    brush_.SetColor(toColor(color));
     std::vector<PointF> points;
     points.reserve(pts.size());
     for (const auto& p : pts) points.emplace_back(p.x, p.y);
-    graphics_->FillPolygon(&brush, points.data(),
+    graphics_->FillPolygon(&brush_, points.data(),
                            static_cast<INT>(points.size()));
 }
 
 void Renderer::arc(Vec2 center, float radius, float startDeg, float sweepDeg,
                    std::uint32_t color, float width) {
     if (!graphics_ || radius <= 0) return;
-    Pen pen(toColor(color), width);
-    setupPen(pen, width, false);
-    graphics_->DrawArc(&pen, center.x - radius, center.y - radius,
+    pen_.SetColor(toColor(color));
+    setupPen(pen_, width, false);
+    graphics_->DrawArc(&pen_, center.x - radius, center.y - radius,
                        radius * 2.0f, radius * 2.0f, startDeg, sweepDeg);
 }
 
@@ -479,11 +504,14 @@ float Renderer::measureText(const std::wstring& content, float size,
                             const wchar_t* family, bool bold) {
     if (!graphics_ || content.empty()) return 0.0f;
     Font* f = font(family, size, bold, false);
-    StringFormat format;
-    format.SetFormatFlags(StringFormatFlagsNoWrap | StringFormatFlagsNoClip);
+    // 用 1:1 变换测量，返回“设计坐标”宽度，不受 2× 缩放影响。
+    const Gdiplus::GraphicsState saved = graphics_->Save();
+    graphics_->ResetTransform();
     GpRectF bounds;
-    graphics_->MeasureString(content.c_str(), -1, f, PointF(0.0f, 0.0f),
-                             &format, &bounds);
+    graphics_->MeasureString(
+        content.c_str(), -1, f, PointF(0.0f, 0.0f),
+        format(TextAlign::Left, TextVAlign::Top, false), &bounds);
+    graphics_->Restore(saved);
     return bounds.Width;
 }
 

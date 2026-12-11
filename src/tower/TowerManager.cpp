@@ -10,6 +10,7 @@
 #include "TowerManager.h"
 
 #include "TowerCatalog.h"
+#include "../core/Sound.h"
 #include "../core/Theme.h"
 #include "../monster/Effects.h"
 #include "../monster/MonsterManager.h"
@@ -98,6 +99,7 @@ bool TowerManager::place(Map& map, const Cell& cell, TowerKind kind,
     effects.burst(pos, towerColor(kind), 8, 70.0f);
     effects.floatingText({pos.x, pos.y - 26.0f}, L"-" + std::to_wstring(cost),
                          theme::kInkSoft, 11.0f, 22.0f);
+    sound::placeTower();
     return true;
 }
 
@@ -119,6 +121,7 @@ bool TowerManager::sell(Map& map, const Cell& cell, GameState& state,
                          theme::kGoldDeep, 12.0f, 24.0f);
     state.toast(L"已拆除 " + name + L"，返还 " + std::to_wstring(refund) +
                 L" 灵感");
+    sound::sellTower();
     return true;
 }
 
@@ -171,6 +174,7 @@ bool TowerManager::tryMerge(Map& map, const Cell& a, const Cell& b,
     state.toast(L"获得 " + towerName(result));
     effects.mergeBurst(pos);
     effects.screenShake(2.2f, 0.22f);
+    sound::merge();
     return true;
 }
 
@@ -186,22 +190,6 @@ const Tower* TowerManager::find(const Cell& cell) const {
         if (tower && tower->cell() == cell) return tower.get();
     }
     return nullptr;
-}
-
-Tower* TowerManager::nearestTaunt(const Vec2& point, float maxDistance) const {
-    Tower* best = nullptr;
-    float bestDist = maxDistance;
-    for (const auto& tower : towers_) {
-        if (!tower || !tower->alive() || !tower->isTaunt()) continue;
-        const Vec2 pos{config::kMapX + (tower->cell().c + 0.5f) * config::kCell,
-                       config::kMapY + (tower->cell().r + 0.5f) * config::kCell};
-        const float d = distance(point, pos);
-        if (d < bestDist) {
-            bestDist = d;
-            best = tower.get();
-        }
-    }
-    return best;
 }
 
 void TowerManager::removeTowerAt(const Cell& cell, Map& map,
@@ -233,6 +221,22 @@ float TowerManager::auraMultiplierFor(const Tower& tower, const Map& map) const 
     return std::min(2.6f, 1.0f + bonus);
 }
 
+float TowerManager::defenseMultiplierFor(const Tower& tower,
+                                         const Map& map) const {
+    // 体测塔的减伤光环：周围塔受到的怪物伤害按比例降低，叠加后最多减到 60%。
+    float reduction = 0.0f;
+    const Vec2 center = tower.center(map);
+    for (const auto& other : towers_) {
+        if (!other || !other->alive() || !other->isDefenseAura()) continue;
+        const auto& s = other->stats();
+        if (distance(center, other->center(map)) <=
+            s.defenseRangeCells * config::kCell) {
+            reduction += s.defenseAura;
+        }
+    }
+    return std::max(0.4f, 1.0f - reduction);
+}
+
 int TowerManager::bestTarget(const Tower& tower,
                              const MonsterManager& monsters) const {
     const float range = tower.stats().rangeCells * config::kCell;
@@ -247,9 +251,27 @@ int TowerManager::bestTarget(const Tower& tower,
 void TowerManager::fire(Tower& tower, MonsterManager& monsters, const Map& map,
                         GameState& state, Effects& effects) {
     const auto& s = tower.stats();
-    if (s.damage <= 0.0f || s.aura) return;
+    if (s.aura) return;
+    // 功能塔（翻译=纯控制）也能发射弹道，只是伤害为 0；
+    // 体/体测这种纯肉盾没有任何弹道效果，则不发射。
+    const bool hasEffect = s.damage > 0.0f || s.slowPercent > 0.0f ||
+                           s.stunDuration > 0.0f || s.splashCells > 0.0f;
+    if (!hasEffect) return;
 
-    const int targetId = bestTarget(tower, monsters);
+    // 瞄准镜集火：优先打玩家标记的怪，命中范围之内才转火。
+    int targetId = -1;
+    if (state.focusTargetId >= 0) {
+        const Monster* focused = monsters.find(state.focusTargetId);
+        if (focused && focused->alive()) {
+            const float range = s.rangeCells * config::kCell;
+            if (distance(tower.center(map), focused->position()) <= range) {
+                targetId = focused->id();
+            }
+        }
+    }
+    if (targetId < 0) {
+        targetId = bestTarget(tower, monsters);
+    }
     if (targetId < 0) return;
     const Monster* target = monsters.find(targetId);
     if (!target || !target->alive()) return;
@@ -278,6 +300,8 @@ void TowerManager::fire(Tower& tower, MonsterManager& monsters, const Map& map,
     p.slowPercent = s.slowPercent;
     p.slowDuration = s.slowDuration;
     p.stunDuration = s.stunDuration;
+    p.slowWaveCells = s.slowWaveCells;
+    p.stunWaveCells = s.stunWaveCells;
     p.critical = bonus > 1.05f;
     p.maxLife = 2.4f;
     projectiles_.push_back(p);
@@ -344,7 +368,9 @@ void TowerManager::update(float dt, Map& map, MonsterManager& monsters,
     time_ += dt;
     for (auto& tower : towers_) {
         if (!tower || !tower->alive()) continue;
-        tower->tickCooldown(dt);
+        // 瞌睡怪的“困”光环会拖慢周围塔的攻速（冷却走得更慢）。
+        const float drowsy = monsters.drowsyFactor(tower->center(map));
+        tower->tickCooldown(dt * drowsy);
         tower->updateVisual(dt);
 
         if (tower->cooldown() > 0.0f || tower->isAura()) continue;
@@ -379,32 +405,38 @@ void TowerManager::updateUtility(float dt, Map& map, MonsterManager& monsters,
             }
         }
 
-        if (s.taunt) {
+        // 思政/综测塔：每秒为范围内受伤的塔回复耐久。
+        if (s.healPerSecond > 0.0f) {
             tower->setUtilityTimer(tower->utilityTimer() + dt);
-        }
-
-        // 体测塔：周期性给身边怪物挂减速，是“肉盾”的存在感。
-        if (tower->kind() == TowerKind::Physique) {
-            if (tower->utilityTimer() >= 1.6f) {
+            if (tower->utilityTimer() >= 1.0f) {
                 tower->setUtilityTimer(0.0f);
                 const Vec2 pos = tower->center(map);
-                monsters.applySlowArea(pos, config::kCell * 1.35f, 0.24f, 0.95f);
-                effects.ring(pos, config::kCell * 0.4f, config::kCell * 1.35f,
-                             withAlpha(towerColor(tower->kind()), 0.24f), 0.5f,
-                             1.2f);
+                const float radius = s.rangeCells * config::kCell;
+                for (auto& other : towers_) {
+                    if (!other || !other->alive()) continue;
+                    if (other.get() == tower.get()) continue;
+                    if (other->hp() >= other->maxHp()) continue;
+                    if (distance(pos, other->center(map)) <= radius) {
+                        other->heal(static_cast<int>(std::lround(s.healPerSecond)));
+                    }
+                }
             }
         }
 
-        // 体测·合体塔：每 5 秒定身周围怪物，给输出塔创造窗口。
-        if (tower->kind() == TowerKind::Fitness) {
-            if (tower->utilityTimer() >= 5.0f) {
+        // 体/体测塔：周期性给范围内塔套护盾（范围光波）。
+        if (s.shieldPerWave > 0) {
+            tower->setUtilityTimer(tower->utilityTimer() + dt);
+            if (tower->utilityTimer() >= s.shieldInterval) {
                 tower->setUtilityTimer(0.0f);
                 const Vec2 pos = tower->center(map);
-                monsters.stunArea(pos, config::kCell * 1.9f, 0.6f);
-                effects.ring(pos, config::kCell * 0.5f, config::kCell * 1.9f,
-                             withAlpha(theme::kGold, 0.65f), 0.55f, 2.0f);
-                effects.floatingText({pos.x, pos.y - 35.0f}, L"定身",
-                                     theme::kGoldDeep, 13.0f, 24.0f);
+                const float radius = s.defenseRangeCells * config::kCell;
+                for (auto& other : towers_) {
+                    if (!other || !other->alive()) continue;
+                    if (distance(pos, other->center(map)) > radius) continue;
+                    other->addShield(s.shieldPerWave);
+                }
+                effects.ring(pos, radius * 0.3f, radius,
+                             withAlpha(theme::kGreen, 0.4f), 0.6f, 2.4f);
             }
         }
     }
@@ -449,20 +481,34 @@ void TowerManager::updateProjectiles(float dt, MonsterManager& monsters,
             p.active = false;
 
             // 直伤优先给目标；范围伤害由 damageArea 一并处理。
-            monsters.damageArea(p.pos, p.splashPx, p.damage, p.kind,
-                                p.targetId, p.critical, effects, state);
+            // 纯控制塔（翻译）伤害为 0，跳过伤害结算，只上减速/眩晕。
+            if (p.damage > 0.0f) {
+                monsters.damageArea(p.pos, p.splashPx, p.damage, p.kind,
+                                    p.targetId, p.critical, effects, state);
+            }
 
+            // 减速/眩晕以“范围光波”施加：命中点向外扩散一圈，命中范围内所有怪。
             if (p.slowPercent > 0.0f) {
-                if (p.kind == TowerKind::Translation) {
-                    monsters.applySlowArea(p.pos, config::kCell * 0.9f,
-                                           p.slowPercent, p.slowDuration);
+                const float wave = p.slowWaveCells * config::kCell;
+                if (wave > 0.0f) {
+                    monsters.applySlowArea(p.pos, wave, p.slowPercent,
+                                           p.slowDuration);
+                    effects.ring(p.pos, wave * 0.3f, wave,
+                                 withAlpha(theme::kBlue, 0.5f), 0.55f, 2.2f);
                 } else {
                     monsters.applySlow(p.targetId, p.slowPercent,
                                        p.slowDuration);
                 }
             }
             if (p.stunDuration > 0.0f) {
-                monsters.applyStun(p.targetId, p.stunDuration);
+                const float wave = p.stunWaveCells * config::kCell;
+                if (wave > 0.0f) {
+                    monsters.stunArea(p.pos, wave, p.stunDuration);
+                    effects.ring(p.pos, wave * 0.3f, wave,
+                                 withAlpha(theme::kGold, 0.55f), 0.55f, 2.2f);
+                } else {
+                    monsters.applyStun(p.targetId, p.stunDuration);
+                }
             }
 
             const float radius = p.splashPx > 0.0f
@@ -488,9 +534,12 @@ void TowerManager::damageTowerAt(Map& map, const Cell& cell, int amount,
     Tower* tower = find(cell);
     if (!tower || !tower->alive()) return;
 
-    tower->takeDamage(amount);
+    // 体测塔的减伤光环：降低怪物对塔造成的伤害。
+    const int reduced = static_cast<int>(
+        std::lround(static_cast<float>(amount) * defenseMultiplierFor(*tower, map)));
+    tower->takeDamage(reduced);
     const Vec2 pos = tower->center(map);
-    effects.floatingText({pos.x, pos.y - 24.0f}, L"-" + std::to_wstring(amount),
+    effects.floatingText({pos.x, pos.y - 24.0f}, L"-" + std::to_wstring(reduced),
                          theme::kRedDeep, 13.0f, 26.0f);
     effects.burst(pos, theme::kRed, 7, 65.0f);
 

@@ -236,78 +236,147 @@ void MapRenderer::drawCampusDecor(Renderer& renderer, const Map& map,
         renderer.fillCircle({pot.cx() - 4.0f + sway, pot.y - 7.0f}, 2.4f,
                             withAlpha(theme::kGreen, 0.32f));
     }
+
+    // 篮球场：右上方草地的一块小球场，呼应“体测”学科。
+    {
+        const RectF a = map.cellRect({1, 5});
+        const RectF b = map.cellRect({1, 6});
+        const RectF court{a.x - 2.0f, a.y + 8.0f, (b.right() - a.x) + 2.0f,
+                          a.h - 16.0f};
+        renderer.fillRoundRect(court, 6.0f, withAlpha(theme::kRoadLight, 0.5f));
+        renderer.strokeRoundRect(court, 6.0f,
+                                 withAlpha(theme::kLineStrong, 0.55f), 1.0f);
+        renderer.line({court.cx(), court.y + 2.0f},
+                      {court.cx(), court.bottom() - 2.0f},
+                      withAlpha(theme::kInkFaint, 0.4f), 0.8f);
+        renderer.strokeCircle({court.cx(), court.cy()}, 6.0f,
+                              withAlpha(theme::kInkFaint, 0.4f), 0.8f);
+        renderer.strokeCircle({court.x + 7.0f, court.cy()}, 4.0f,
+                              withAlpha(theme::kRed, 0.6f), 1.0f);
+        renderer.strokeCircle({court.right() - 7.0f, court.cy()}, 4.0f,
+                              withAlpha(theme::kRed, 0.6f), 1.0f);
+    }
+
+    // 校门：右上角一座小拱门，点题“校园”。
+    {
+        const RectF cell = map.cellRect({0, 14});
+        const float cx = cell.cx();
+        const float top = cell.y + 6.0f;
+        renderer.line({cx - 14.0f, top}, {cx - 14.0f, top + 20.0f},
+                      withAlpha(theme::kInkSoft, 0.7f), 2.0f);
+        renderer.line({cx + 14.0f, top}, {cx + 14.0f, top + 20.0f},
+                      withAlpha(theme::kInkSoft, 0.7f), 2.0f);
+        renderer.arc({cx, top}, 14.0f, 180.0f, 180.0f,
+                     withAlpha(theme::kInkSoft, 0.7f), 2.0f);
+        renderer.text(L"校门", {cx - 20.0f, top + 22.0f, 40.0f, 14.0f}, 8.0f,
+                      theme::kInkFaint, TextAlign::Center, TextVAlign::Middle,
+                      theme::kFontSans, false);
+    }
 }
 
 void MapRenderer::drawRoad(Renderer& renderer, const Map& map, float time) {
-    const auto& pts = map.pathPoints();
-    if (pts.size() < 2) return;
+    for (int route = 0; route < map.routeCount(); ++route) {
+        const auto& pts = map.pathPoints(route);
+        if (pts.size() < 2) continue;
 
-    // 路面阴影
-    std::vector<Vec2> shadowPts;
-    shadowPts.reserve(pts.size());
-    for (const auto& p : pts) shadowPts.push_back(offsetPoint(p, 0.0f, 3.0f));
-    renderer.polyline(shadowPts, 0x1C7E5E33, 54.0f, false, false);
+        // 路面阴影
+        std::vector<Vec2> shadowPts;
+        shadowPts.reserve(pts.size());
+        for (const auto& p : pts) shadowPts.push_back(offsetPoint(p, 0.0f, 3.0f));
+        renderer.polyline(shadowPts, 0x1C7E5E33, 54.0f, false, false);
 
-    // 道路本体：外描边 + 内填充
-    renderer.polyline(pts, theme::kRoadEdge, 52.0f, false, false);
-    renderer.polyline(pts, theme::kRoad, 44.0f, false, false);
-    renderer.polyline(pts, withAlpha(theme::kRoadLight, 0.75f), 2.0f, false,
-                      false);
+        // 道路本体：外描边 + 内填充
+        renderer.polyline(pts, theme::kRoadEdge, 52.0f, false, false);
+        renderer.polyline(pts, theme::kRoad, 44.0f, false, false);
+        renderer.polyline(pts, withAlpha(theme::kRoadLight, 0.75f), 2.0f, false,
+                          false);
 
-    // 中央虚线：暗示怪物行进方向
-    renderer.polyline(pts, withAlpha(theme::kGoldDeep, 0.42f), 1.4f, false,
-                      true);
+        // 中央虚线：暗示怪物行进方向
+        renderer.polyline(pts, withAlpha(theme::kGoldDeep, 0.42f), 1.4f, false,
+                          true);
 
-    // 沿路的小箭头
-    const float total = map.pathLength();
-    for (float d = 70.0f; d < total - 30.0f; d += 126.0f) {
-        const Vec2 p = map.pointAtDistance(d);
-        const Vec2 h = map.headingAtDistance(d);
-        const Vec2 n{-h.y, h.x};
-        const float bob = std::sin(time * 2.2f + d * 0.02f) * 0.8f;
-        const Vec2 tip = p + h * (7.0f + bob);
-        const Vec2 base = p - h * 2.0f;
-        const Vec2 a = base + n * 4.0f;
-        const Vec2 b = base - n * 4.0f;
-        renderer.fillPolygon({tip, a, b}, withAlpha(theme::kGoldDeep, 0.58f));
+        // 沿路的小箭头
+        const float total = map.pathLength(route);
+        for (float d = 70.0f; d < total - 30.0f; d += 126.0f) {
+            const Vec2 p = map.pointAtDistance(route, d);
+            const Vec2 h = map.headingAtDistance(route, d);
+            const Vec2 n{-h.y, h.x};
+            const float bob = std::sin(time * 2.2f + d * 0.02f) * 0.8f;
+            const Vec2 tip = p + h * (7.0f + bob);
+            const Vec2 base = p - h * 2.0f;
+            const Vec2 a = base + n * 4.0f;
+            const Vec2 b = base - n * 4.0f;
+            renderer.fillPolygon({tip, a, b},
+                                 withAlpha(theme::kGoldDeep, 0.58f));
+        }
+
+        // 路线中段的小标签，避免整张图只有网格（只在主路标一次）。
+        if (route == 0) {
+            const Vec2 labelPos = map.pointAtDistance(0, total * 0.49f);
+            renderer.pushClip(RectF(labelPos.x - 30.0f, labelPos.y - 34.0f,
+                                    60.0f, 18.0f));
+            renderer.text(L"考试路线", RectF(labelPos.x - 30.0f,
+                                          labelPos.y - 38.0f, 60.0f, 18.0f),
+                          9.0f, withAlpha(theme::kInkSoft, 0.62f),
+                          TextAlign::Center, TextVAlign::Middle,
+                          theme::kFontSans);
+            renderer.popClip();
+        }
     }
-
-    // 路线中段的小标签，避免整张图只有网格
-    const Vec2 labelPos = map.pointAtDistance(total * 0.49f);
-    renderer.pushClip(RectF(labelPos.x - 30.0f, labelPos.y - 34.0f, 60.0f,
-                            18.0f));
-    renderer.text(L"考试路线", RectF(labelPos.x - 30.0f, labelPos.y - 38.0f,
-                                  60.0f, 18.0f),
-                  9.0f, withAlpha(theme::kInkSoft, 0.62f), TextAlign::Center,
-                  TextVAlign::Middle, theme::kFontSans);
-    renderer.popClip();
 }
 
 void MapRenderer::drawEntry(Renderer& renderer, const Map& map, float time) {
-    const Cell start = map.waypoints().empty() ? Cell{0, 2}
-                                               : map.waypoints().front();
-    const Vec2 p = map.cellCenter(start);
-    const float pulse = 0.72f + 0.18f * std::sin(time * 3.0f);
+    for (int route = 0; route < map.routeCount(); ++route) {
+        const Cell start = map.waypoints(route).empty()
+                               ? Cell{0, 2}
+                               : map.waypoints(route).front();
+        const Vec2 p = map.cellCenter(start);
+        const float pulse = 0.72f + 0.18f * std::sin(time * 3.0f);
+        const std::uint32_t flagColor = route == 0 ? theme::kRed : theme::kBlue;
+        const std::uint32_t flagDeep = route == 0 ? theme::kRedDeep : theme::kBlue;
+        const std::uint32_t flagWash = route == 0 ? theme::kRedWash : theme::kBlueWash;
 
-    // 红色入口小旗
-    const float postX = p.x - 25.0f;
-    renderer.line({postX, config::kMapY + 12.0f}, {postX, config::kMapY + 54.0f},
-                  withAlpha(theme::kRed, 0.8f), 1.6f);
-    const Vec2 flagA{postX + 1.0f, config::kMapY + 14.0f};
-    const Vec2 flagB{postX + 34.0f, config::kMapY + 21.0f};
-    const Vec2 flagC{postX + 1.0f, config::kMapY + 30.0f};
-    renderer.fillPolygon({flagA, flagB, flagC}, withAlpha(theme::kRedWash, 0.95f));
-    renderer.polyline({flagA, flagB, flagC}, withAlpha(theme::kRed, 0.75f),
-                      0.9f);
+        if (route == 0) {
+            // 上方入口小旗
+            const float postX = p.x - 25.0f;
+            renderer.line({postX, config::kMapY + 12.0f},
+                          {postX, config::kMapY + 54.0f},
+                          withAlpha(flagColor, 0.8f), 1.6f);
+            const Vec2 flagA{postX + 1.0f, config::kMapY + 14.0f};
+            const Vec2 flagB{postX + 34.0f, config::kMapY + 21.0f};
+            const Vec2 flagC{postX + 1.0f, config::kMapY + 30.0f};
+            renderer.fillPolygon({flagA, flagB, flagC},
+                                 withAlpha(flagWash, 0.95f));
+            renderer.polyline({flagA, flagB, flagC}, withAlpha(flagColor, 0.75f),
+                              0.9f);
+            renderer.text(L"入口", RectF(postX + 4.0f, config::kMapY + 15.0f,
+                                         26.0f, 14.0f),
+                          8.5f, flagDeep, TextAlign::Left, TextVAlign::Middle,
+                          theme::kFontSans, true);
+        } else {
+            // 左方侧门小旗（横向）
+            const float postY = p.y - 25.0f;
+            renderer.line({config::kMapX + 12.0f, postY},
+                          {config::kMapX + 54.0f, postY},
+                          withAlpha(flagColor, 0.8f), 1.6f);
+            const Vec2 flagA{config::kMapX + 14.0f, postY + 1.0f};
+            const Vec2 flagB{config::kMapX + 21.0f, postY + 34.0f};
+            const Vec2 flagC{config::kMapX + 30.0f, postY + 1.0f};
+            renderer.fillPolygon({flagA, flagB, flagC},
+                                 withAlpha(flagWash, 0.95f));
+            renderer.polyline({flagA, flagB, flagC}, withAlpha(flagColor, 0.75f),
+                              0.9f);
+            renderer.text(L"侧门", RectF(config::kMapX + 15.0f, postY + 4.0f,
+                                         26.0f, 14.0f),
+                          8.5f, flagDeep, TextAlign::Left, TextVAlign::Middle,
+                          theme::kFontSans, true);
+        }
 
-    renderer.text(L"入口", RectF(postX + 4.0f, config::kMapY + 15.0f, 26.0f,
-                                  14.0f),
-                  8.5f, theme::kRedDeep, TextAlign::Left, TextVAlign::Middle,
-                  theme::kFontSans, true);
-
-    // 入口地面的呼吸圈
-    renderer.strokeCircle(p, 21.0f, withAlpha(theme::kRed, 0.35f * pulse), 1.2f);
-    renderer.fillCircle(p, 3.0f, withAlpha(theme::kRed, 0.45f * pulse));
+        // 入口地面的呼吸圈
+        renderer.strokeCircle(p, 21.0f, withAlpha(flagColor, 0.35f * pulse),
+                              1.2f);
+        renderer.fillCircle(p, 3.0f, withAlpha(flagColor, 0.45f * pulse));
+    }
 }
 
 void MapRenderer::drawAnswerSheet(Renderer& renderer, const Map& map,

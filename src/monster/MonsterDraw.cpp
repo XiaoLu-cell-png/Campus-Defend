@@ -14,7 +14,8 @@
 
 namespace cwd {
 
-void MonsterManager::draw(Renderer& renderer, const Map& map, float time) const {
+void MonsterManager::draw(Renderer& renderer, const Map& map, int focusTargetId,
+                          float time) const {
     (void)map;
 
     for (const auto& monster : monsters_) {
@@ -60,6 +61,20 @@ void MonsterManager::draw(Renderer& renderer, const Map& map, float time) const 
                                   withAlpha(theme::kGold, 0.55f), 1.4f);
             renderer.strokeCircle(p, r + 7.0f,
                                   withAlpha(theme::kGoldDeep, 0.28f), 0.9f);
+        }
+
+        // 小 BOSS：紫色光环 + 头顶小签，与精英(金)、大 BOSS(红王冠)区分。
+        if (monster.miniBoss()) {
+            const float pulse = 0.5f + 0.5f * std::sin(time * 3.5f);
+            renderer.strokeCircle(p, r + 4.0f + pulse * 1.6f,
+                                  withAlpha(theme::kPurple, 0.7f), 1.8f);
+            const RectF tag{p.x - 20.0f, p.y - r - 28.0f, 40.0f, 14.0f};
+            renderer.fillRoundRect(tag, 4.0f, 0xEFF0E4F2);
+            renderer.strokeRoundRect(tag, 4.0f, withAlpha(theme::kPurple, 0.9f),
+                                     0.8f);
+            renderer.text(L"小BOSS", tag, 7.0f, theme::kPurple,
+                          TextAlign::Center, TextVAlign::Middle,
+                          theme::kFontSans, true);
         }
 
         // BOSS 半血狂暴：红色呼吸环
@@ -124,14 +139,22 @@ void MonsterManager::draw(Renderer& renderer, const Map& map, float time) const 
                           TextVAlign::Middle, theme::kFontSans, true);
         }
 
-        // 瞌睡怪犯困：头顶飘 Z，提示玩家抓紧输出
-        if (monster.sleeping()) {
-            const float t = 1.0f - monster.sleepTimer() / 1.15f;
-            renderer.text(L"Z", {p.x + r * 0.5f, p.y - r - 16.0f - t * 8.0f,
-                                 16.0f, 18.0f},
-                          13.0f, withAlpha(theme::kInkSoft, 0.75f),
-                          TextAlign::Center, TextVAlign::Middle,
-                          theme::kFontSans, true);
+        // 瞌睡光环：范围内拖慢塔攻速（小BOSS范围更大、更强；大BOSS也有此能力）。
+        if (monster.kind() == MonsterKind::Sleepy || boss) {
+            const float ringR = monster.miniBoss() ? config::kCell * 3.2f
+                                                   : config::kCell * 2.6f;
+            const float wave = 0.5f + 0.5f * std::sin(time * 2.0f);
+            renderer.fillCircle(p, ringR, withAlpha(s.color, 0.05f));
+            renderer.strokeCircle(p, ringR,
+                                  withAlpha(theme::kBlue, 0.22f + 0.08f * wave),
+                                  1.2f);
+            if (monster.kind() == MonsterKind::Sleepy) {
+                renderer.text(L"困",
+                              {p.x + r * 0.5f, p.y - r - 16.0f, 16.0f, 18.0f},
+                              13.0f, withAlpha(theme::kBlue, 0.8f),
+                              TextAlign::Center, TextVAlign::Middle,
+                              theme::kFontSans, true);
+            }
         }
 
         // 精英小签
@@ -171,9 +194,10 @@ void MonsterManager::draw(Renderer& renderer, const Map& map, float time) const 
             }
         }
 
-        // 血条：普通怪受伤才显示，BOSS 常驻
-        if (boss || monster.hp() < monster.maxHp()) {
-            const float w = boss ? r * 2.4f : r * 2.0f;
+        // 血条：普通怪受伤才显示，BOSS / 小BOSS 常驻
+        if (boss || monster.miniBoss() || monster.hp() < monster.maxHp()) {
+            const float w = boss ? r * 2.4f
+                                 : (monster.miniBoss() ? r * 2.3f : r * 2.0f);
             const RectF bar{p.x - w * 0.5f, p.y - r - (boss ? 13.0f : 10.0f), w,
                             boss ? 5.0f : 3.6f};
             renderer.fillRoundRect(bar, bar.h * 0.5f, 0x33000000);
@@ -193,6 +217,26 @@ void MonsterManager::draw(Renderer& renderer, const Map& map, float time) const 
                      shieldBar.h},
                     1.0f, withAlpha(theme::kGold, 0.9f));
             }
+        }
+
+        // 瞄准镜集火目标：红色旋转准星，提示全场塔正在转火。
+        if (focusTargetId >= 0 && monster.id() == focusTargetId) {
+            const float rot = time * 2.6f;
+            for (int i = 0; i < 4; ++i) {
+                const float a = rot + static_cast<float>(i) * 1.5707963f;
+                const float inR = r + 6.0f;
+                const float outR = r + 13.0f;
+                const Vec2 from{p.x + std::cos(a) * inR,
+                                p.y + std::sin(a) * inR};
+                const Vec2 to{p.x + std::cos(a) * outR,
+                              p.y + std::sin(a) * outR};
+                renderer.line(from, to, withAlpha(theme::kRed, 0.95f), 2.2f);
+            }
+            renderer.strokeCircle(p, r + 9.0f, withAlpha(theme::kRed, 0.85f),
+                                  1.4f);
+            renderer.text(L"集火", {p.x - 18.0f, p.y - r - 28.0f, 36.0f, 16.0f},
+                          10.0f, theme::kRedDeep, TextAlign::Center,
+                          TextVAlign::Middle, theme::kFontSans, true);
         }
     }
 }

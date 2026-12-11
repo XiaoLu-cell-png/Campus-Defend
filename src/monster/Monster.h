@@ -48,11 +48,14 @@ const MonsterCodexEntry& monsterCodex(MonsterKind kind);
 class Monster {
 public:
     Monster() = default;
-    Monster(int id, MonsterKind kind, float hpScale, float speedScale);
+    Monster(int id, MonsterKind kind, float hpScale, float speedScale,
+            int route = 0);
 
     int id() const { return id_; }
     MonsterKind kind() const { return kind_; }
     const MonsterStats& stats() const { return monsterStats(kind_); }
+    int route() const { return route_; }
+    void setRoute(int route) { route_ = route; }
 
     std::wstring name() const { return stats().name; }
     std::wstring glyph() const { return stats().glyph; }
@@ -70,7 +73,11 @@ public:
     float enragePulse() const { return enragePulse_; }
     float sleepTimer() const { return sleepTimer_; }
     float abilityClock() const { return abilityTimer_; }
+    float summonTimer() const { return summonTimer_; }
+    void setSummonTimer(float value) { summonTimer_ = value; }
     void promoteElite();
+    void promoteMiniBoss();
+    bool miniBoss() const { return miniBoss_; }
 
     // ---- 路径 ---------------------------------------------------------------
     float pathDistance() const { return pathDistance_; }
@@ -126,13 +133,16 @@ public:
         return stats().leakDamage + (enraged_ ? 6 : 0);
     }
     int bounty() const { return stats().bounty + (elite_ ? 4 : 0); }
-    float radius() const { return stats().radius; }
+    float radius() const {
+        return stats().radius * (miniBoss_ ? 1.25f : 1.0f);
+    }
     float pathProgress() const { return pathProgress_; }
     void setPathProgress(float value) { pathProgress_ = value; }
 
 private:
     int id_ = -1;
     MonsterKind kind_ = MonsterKind::Procrastinator;
+    int route_ = 0;
     float hp_ = 1.0f;
     float maxHp_ = 1.0f;
     float speed_ = 50.0f;
@@ -153,6 +163,7 @@ private:
     float abilityTimer_ = 4.0f;
     float sleepTimer_ = 0.0f;
     float spawnTimer_ = 0.45f;
+    float summonTimer_ = 0.0f;
     float shield_ = 0.0f;
     float shieldMax_ = 0.0f;
     float shieldFlash_ = 0.0f;
@@ -160,6 +171,7 @@ private:
     int attackCount_ = 0;
 
     bool elite_ = false;
+    bool miniBoss_ = false;
     bool enraged_ = false;
     bool dead_ = false;
     bool leaked_ = false;
