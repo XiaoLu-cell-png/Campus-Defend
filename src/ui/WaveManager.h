@@ -41,6 +41,8 @@ public:
     bool endless() const { return endless_; }
     int quota() const { return quota_; }
     int skipReward() const;
+    // 本波实际启用的路线位掩码（bit0=主路, bit1=侧路），用于路径预览与封路提示。
+    int usedRouteMask() const;
     std::wstring nextSpawnHint() const;
 
 private:

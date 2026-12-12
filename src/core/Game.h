@@ -48,6 +48,7 @@ private:
     void applyAction(UiAction action);
     void checkEnd();
     void syncHover();
+    void drawMinimap(Renderer& renderer);
 
     Vec2 cursorToCanvas(const POINT& screenPoint) const;
     bool keyPressed(int virtualKey, bool& previous);

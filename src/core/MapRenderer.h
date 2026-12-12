@@ -26,13 +26,18 @@ public:
     void invalidate() { cacheReady_ = false; }
 
     void draw(Renderer& renderer, const Map& map, float time,
-              const MapPreview* preview = nullptr);
+              const MapPreview* preview = nullptr, int waveNo = 1,
+              int usedRouteMask = 0b11, bool inPrep = false);
 
 private:
     void drawPaper(Renderer& renderer, const Map& map, float time);
     void drawGrid(Renderer& renderer, const Map& map);
     void drawCampusDecor(Renderer& renderer, const Map& map, float time);
     void drawRoad(Renderer& renderer, const Map& map, float time);
+    void drawTerrain(Renderer& renderer, const Map& map);
+    void drawAmbient(Renderer& renderer, const Map& map, int waveNo);
+    void drawRouteHighlight(Renderer& renderer, const Map& map,
+                            int usedRouteMask, float time);
     void drawEntry(Renderer& renderer, const Map& map, float time);
     void drawAnswerSheet(Renderer& renderer, const Map& map, float time);
     void drawPreview(Renderer& renderer, const Map& map,

@@ -286,7 +286,8 @@ void TowerManager::fire(Tower& tower, MonsterManager& monsters, const Map& map,
 
     const float aura = auraMultiplierFor(tower, map);
     const float bonus = towerBonus(tower.kind(), target->kind());
-    const float damage = s.damage * aura * bonus;
+    const float stageBonus = map.towerDamageBonus(tower.cell());  // 舞台 buff 格
+    const float damage = s.damage * aura * bonus * stageBonus;
 
     Projectile p;
     p.kind = tower.kind();
@@ -330,7 +331,8 @@ void TowerManager::fireBeam(Tower& tower, int primaryId,
         const float bonus = towerBonus(tower.kind(), current->kind());
         const float falloff = first ? 1.0f
                                    : static_cast<float>(std::pow(0.68f, link));
-        const float damage = s.damage * aura * bonus * falloff;
+        const float damage = s.damage * aura * bonus * falloff *
+                             map.towerDamageBonus(tower.cell());
         const bool critical = bonus > 1.05f;
 
         effects.beam(previous, current->position(),

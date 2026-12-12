@@ -70,7 +70,7 @@ public:
     HDC hdc() const { return memDC_; }
 
     // 每帧开始：清屏并复位裁剪
-    void beginFrame(std::uint32_t clear = 0xFFFBF7EC);
+    void beginFrame(std::uint32_t clear = 0xFF2A3038);
 
     // 每帧结束：把设计画布等比缩放到窗口，四周留暖色边
     void endFrame(HDC target, int windowW, int windowH);

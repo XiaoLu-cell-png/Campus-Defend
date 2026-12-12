@@ -69,7 +69,7 @@ void MonsterManager::draw(Renderer& renderer, const Map& map, int focusTargetId,
             renderer.strokeCircle(p, r + 4.0f + pulse * 1.6f,
                                   withAlpha(theme::kPurple, 0.7f), 1.8f);
             const RectF tag{p.x - 20.0f, p.y - r - 28.0f, 40.0f, 14.0f};
-            renderer.fillRoundRect(tag, 4.0f, 0xEFF0E4F2);
+            renderer.fillRoundRect(tag, 4.0f, 0xE63A3444);
             renderer.strokeRoundRect(tag, 4.0f, withAlpha(theme::kPurple, 0.9f),
                                      0.8f);
             renderer.text(L"小BOSS", tag, 7.0f, theme::kPurple,
@@ -160,7 +160,7 @@ void MonsterManager::draw(Renderer& renderer, const Map& map, int focusTargetId,
         // 精英小签
         if (monster.elite() && !boss) {
             const RectF tag{p.x + r * 0.42f, p.y + r * 0.45f, 24.0f, 15.0f};
-            renderer.fillRoundRect(tag, 4.0f, 0xEFFFF8E6);
+            renderer.fillRoundRect(tag, 4.0f, 0xE63D3422);
             renderer.strokeRoundRect(tag, 4.0f, withAlpha(theme::kGold, 0.9f),
                                      0.8f);
             renderer.text(L"补", tag, 8.0f, theme::kGoldDeep, TextAlign::Center,
@@ -170,7 +170,7 @@ void MonsterManager::draw(Renderer& renderer, const Map& map, int focusTargetId,
         // 减速 / 眩晕角标
         if (monster.slowTimer() > 0.0f) {
             const Vec2 badge{p.x - r * 0.82f, p.y - r * 0.82f};
-            renderer.fillCircle(badge, 7.5f, 0xEFF2F7FA);
+            renderer.fillCircle(badge, 7.5f, 0xE6323A44);
             renderer.strokeCircle(badge, 7.5f, withAlpha(theme::kBlue, 0.8f),
                                   1.0f);
             renderer.text(L"缓", {badge.x - 7.5f, badge.y - 7.5f, 15.0f,
@@ -180,7 +180,7 @@ void MonsterManager::draw(Renderer& renderer, const Map& map, int focusTargetId,
         }
         if (monster.stunTimer() > 0.0f) {
             const Vec2 badge{p.x + r * 0.82f, p.y - r * 0.82f};
-            renderer.fillCircle(badge, 7.5f, 0xEFFFF6DB);
+            renderer.fillCircle(badge, 7.5f, 0xE63D3422);
             renderer.strokeCircle(badge, 7.5f, withAlpha(theme::kGoldDeep, 0.8f),
                                   1.0f);
             renderer.text(L"晕", {badge.x - 7.5f, badge.y - 7.5f, 15.0f, 15.0f},

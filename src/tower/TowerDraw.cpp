@@ -105,7 +105,7 @@ void TowerManager::draw(Renderer& renderer, const Map& map,
                 const Vec2 mid = (center + other->center(map)) * 0.5f;
                 renderer.fillRoundRect({mid.x - 22.0f, mid.y - 9.0f, 44.0f,
                                         18.0f},
-                                       6.0f, 0xF2FFF6DD);
+                                       6.0f, 0xF23D3422);
                 renderer.text(L"可合体", {mid.x - 22.0f, mid.y - 9.0f, 44.0f,
                                            18.0f},
                               9.0f, theme::kGoldDeep, TextAlign::Center,
@@ -212,7 +212,7 @@ void TowerManager::draw(Renderer& renderer, const Map& map,
             renderer.strokeCircle(card.center(), card.w * 0.5f + 3.0f,
                                   withAlpha(theme::kGreen, 0.55f), 1.4f);
             const RectF sh{card.x + 4.0f, card.y + 4.0f, 22.0f, 11.0f};
-            renderer.fillRoundRect(sh, 3.0f, 0xEFF2F7FA);
+            renderer.fillRoundRect(sh, 3.0f, 0xE6323A44);
             renderer.text(std::to_wstring(tower->shield()), sh, 7.0f,
                           theme::kGreen, TextAlign::Center, TextVAlign::Middle,
                           theme::kFontMono, true);
@@ -223,7 +223,7 @@ void TowerManager::draw(Renderer& renderer, const Map& map,
             renderer.fillRoundRect(card, 8.0f, 0x16305F8A);
             const RectF badge{card.right() - 17.0f, card.y - 4.0f, 16.0f,
                               16.0f};
-            renderer.fillCircle({badge.cx(), badge.cy()}, 8.0f, 0xEFF2F7FA);
+            renderer.fillCircle({badge.cx(), badge.cy()}, 8.0f, 0xE6323A44);
             renderer.strokeCircle({badge.cx(), badge.cy()}, 8.0f,
                                   withAlpha(theme::kBlue, 0.85f), 1.0f);
             renderer.text(L"困", badge, 8.0f, theme::kBlue, TextAlign::Center,
@@ -308,7 +308,7 @@ void TowerManager::drawGhost(Renderer& renderer, const Map& map,
     const std::wstring costText = std::to_wstring(towerCost(kind));
     const RectF costBox{card.cx() - 22.0f, card.bottom() + 2.0f, 44.0f, 15.0f};
     renderer.fillRoundRect(costBox, 5.0f,
-                           valid ? 0xEFFFFDF7 : 0xEFF6E2DC);
+                           valid ? 0xE6323A44 : 0xE6462825);
     renderer.text(costText, costBox, 9.0f,
                   valid ? theme::kGoldDeep : theme::kRedDeep, TextAlign::Center,
                   TextVAlign::Middle, theme::kFontMono, true);
@@ -332,7 +332,7 @@ void TowerManager::drawGhost(Renderer& renderer, const Map& map,
                               4.0f);
                 renderer.fillRoundRect({center.x - 24.0f, center.y - 38.0f,
                                         48.0f, 17.0f},
-                                       5.0f, 0xF2FFF6DD);
+                                       5.0f, 0xF23D3422);
                 renderer.text(L"放此可合体",
                               {center.x - 24.0f, center.y - 38.0f, 48.0f,
                                17.0f},

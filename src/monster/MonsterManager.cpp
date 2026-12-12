@@ -101,7 +101,9 @@ void MonsterManager::updateMovement(float dt, Map& map, GameState& state,
 
         const int route = monster.route();
         const float total = std::max(1.0f, map.pathLength(route));
-        const float speed = monster.currentSpeed();
+        // 地形影响：减速带 / 加速带改变当前格子的移动速度。
+        const float terrain = map.terrainSpeedFactor(map.cellFromPoint(monster.position()));
+        const float speed = monster.currentSpeed() * terrain;
         monster.setPathDistance(monster.pathDistance() + speed * dt);
         monster.setPathProgress(
             std::clamp(monster.pathDistance() / total, 0.0f, 1.0f));

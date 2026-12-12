@@ -132,7 +132,7 @@ void UI::draw(Renderer& renderer, const GameState& state, const Map& map,
 // =============================================================================
 void UI::drawTopBar(Renderer& renderer, const GameState& state,
                     const WaveManager& waves, float time) {
-    renderer.fillRect({0.0f, 0.0f, kW, 112.0f}, 0xF7FBF7EC);
+    renderer.fillRect({0.0f, 0.0f, kW, 112.0f}, 0xF72A3038);
     renderer.line({0.0f, 112.0f}, {kW, 112.0f}, withAlpha(theme::kLine, 0.9f),
                   1.0f);
 
@@ -619,7 +619,7 @@ void UI::drawSelection(Renderer& renderer, const GameState& state,
 // =============================================================================
 void UI::drawStatusBar(Renderer& renderer, const GameState& state,
                        const WaveManager& waves, float time) {
-    renderer.fillRect({0.0f, 770.0f, kW, 40.0f}, 0xF7FBF7EC);
+    renderer.fillRect({0.0f, 770.0f, kW, 40.0f}, 0xF72A3038);
     renderer.line({0.0f, 770.0f}, {kW, 770.0f}, withAlpha(theme::kLine, 0.9f),
                   1.0f);
 
@@ -642,7 +642,7 @@ void UI::drawStatusBar(Renderer& renderer, const GameState& state,
         const RectF toast{(kW - width) * 0.5f, 720.0f, width, 30.0f};
         const float alpha = std::clamp(state.noticeTimer / 0.4f, 0.0f, 1.0f);
         renderer.fillRoundRect(toast, 15.0f,
-                               withAlpha(0xFFFFFDF7, 0.94f * alpha));
+                               withAlpha(theme::kCard, 0.96f * alpha));
         renderer.strokeRoundRect(toast, 15.0f,
                                  withAlpha(theme::kGold, 0.45f * alpha), 1.0f);
         renderer.text(state.notice, toast, 9.0f,
@@ -668,7 +668,7 @@ void UI::drawBanners(Renderer& renderer, const GameState& state, float time) {
         const float alpha = std::clamp(state.waveBannerTimer / 0.55f, 0.0f, 1.0f);
         const RectF card{246.0f, 312.0f, 500.0f, 84.0f};
         renderer.shadow(card, 14.0f, 8.0f, 0x18000000, 3.0f);
-        renderer.fillRoundRect(card, 14.0f, withAlpha(0xFFFFFDF7, 0.92f * alpha));
+        renderer.fillRoundRect(card, 14.0f, withAlpha(theme::kCard, 0.94f * alpha));
         renderer.strokeRoundRect(card, 14.0f,
                                  withAlpha(theme::kGold, 0.55f * alpha), 1.2f);
         renderer.line({card.x + 30.0f, card.cy()}, {card.x + 78.0f, card.cy()},
@@ -704,7 +704,7 @@ void UI::drawBanners(Renderer& renderer, const GameState& state, float time) {
 // =============================================================================
 void UI::drawStartScreen(Renderer& renderer, const GameState& state,
                          float time) {
-    renderer.fillRect({0.0f, 0.0f, kW, kH}, 0xFFFBF7EC);
+    renderer.fillRect({0.0f, 0.0f, kW, kH}, theme::kPaper);
 
     // 背景网格，呼应 PPT 的方格纸
     for (int x = 0; x < 40; ++x) {
@@ -822,7 +822,7 @@ void UI::drawStartScreen(Renderer& renderer, const GameState& state,
 
 void UI::drawResultScreen(Renderer& renderer, const GameState& state,
                           float time) {
-    renderer.fillRect({0.0f, 0.0f, kW, kH}, 0xCFF7F1E2);
+    renderer.fillRect({0.0f, 0.0f, kW, kH}, 0xC8181C22);
     const bool won = state.phase == Phase::Won;
     const RectF card{420.0f, 138.0f, 600.0f, 480.0f};
     renderer.shadow(card, 20.0f, 10.0f, 0x24000000, 4.0f);

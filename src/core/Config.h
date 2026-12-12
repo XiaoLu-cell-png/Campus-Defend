@@ -14,13 +14,13 @@ namespace config {
 inline constexpr int   kCanvasW       = 1440;
 inline constexpr int   kCanvasH       = 810;
 
-inline constexpr int   kRows          = 9;
-inline constexpr int   kCols          = 16;
-inline constexpr float kCell          = 56.0f;
+inline constexpr int   kRows          = 10;
+inline constexpr int   kCols          = 18;
+inline constexpr float kCell          = 50.0f;
 inline constexpr float kMapX          = 48.0f;
 inline constexpr float kMapY          = 124.0f;
-inline constexpr float kMapW          = kCols * kCell; // 896
-inline constexpr float kMapH          = kRows * kCell; // 504
+inline constexpr float kMapW          = kCols * kCell; // 900
+inline constexpr float kMapH          = kRows * kCell; // 550
 
 // 右侧 HUD
 inline constexpr float kPanelX        = 972.0f;
@@ -40,6 +40,8 @@ inline constexpr float kSkipPerSec    = 3.5f;
 
 // 进攻路线数量：0 号主路（上方入口）+ 1 号侧路（左方入口）
 inline constexpr int   kRouteCount    = 2;
+// 终点答卷数量：左下 + 右下各一份
+inline constexpr int   kEndCount      = 2;
 
 // 怪物随波次“全面升级”：每一波全体怪物的血量 / 移速按此系数成长。
 // 与波次表里的单组缩放相乘，构成完整的难度曲线。

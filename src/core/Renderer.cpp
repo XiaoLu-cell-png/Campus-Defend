@@ -30,11 +30,12 @@ GpRectF toGp(const RectF& r) {
 ULONG_PTR g_gdiplusToken = 0;
 
 // 内部渲染倍率：1× 直接按 1440×810 设计画布渲染。
-// GDI+ 是软件渲染，2× 超采样意味着每帧 4 倍像素，是卡顿的最大来源；
-// 降到 1× 后像素量降为 1/4，换大窗口时文字略微软一点，但帧率显著提升。
-constexpr float kRenderScale = 1.0f;
-constexpr int kBufferW = static_cast<int>(theme::kCanvasW * kRenderScale);
-constexpr int kBufferH = static_cast<int>(theme::kCanvasH * kRenderScale);
+// 内部渲染直接按 1920×1080 出图（设计画布 1440×810 的 4/3 倍），
+// 与默认窗口 1:1 上屏：既不放大也不缩小 → 文字清晰、无马赛克，
+// 而且像素量只比 1× 多 78%（远小于 2× 的 4 倍），帧率稳。
+constexpr int kBufferW = 1920;
+constexpr int kBufferH = 1080;
+constexpr float kRenderScale = static_cast<float>(kBufferW) / theme::kCanvasW;
 
 Color toColor(std::uint32_t argb) {
     return Color(argb);
@@ -147,12 +148,12 @@ Renderer::~Renderer() {
         DeleteDC(memDC_);
         memDC_ = nullptr;
     }
+    delete bitmap_;
+    bitmap_ = nullptr;
     if (dib_) {
         DeleteObject(dib_);
         dib_ = nullptr;
     }
-    delete bitmap_;
-    bitmap_ = nullptr;
 }
 
 void Renderer::beginFrame(std::uint32_t clear) {
@@ -165,7 +166,7 @@ void Renderer::beginFrame(std::uint32_t clear) {
     graphics_->SetCompositingQuality(CompositingQualityHighSpeed);
     graphics_->SetInterpolationMode(InterpolationModeNearestNeighbor);
     graphics_->SetPixelOffsetMode(PixelOffsetModeHighSpeed);
-    // 设计坐标（1440×810）→ 2× 物理像素，最后再下采样上屏。
+    // 设计坐标（1440×810）→ 1920×1080 物理像素，最后 1:1 上屏。
     graphics_->ResetTransform();
     graphics_->ScaleTransform(kRenderScale, kRenderScale);
 }
@@ -200,7 +201,7 @@ void Renderer::endFrame(HDC target, int windowW, int windowH) {
     if (dw == kBufferW && dh == kBufferH) {
         BitBlt(target, dx, dy, dw, dh, memDC_, 0, 0, SRCCOPY);
     } else {
-        // COLORONCOLOR 比 HALFTONE 快得多，适合缩放上屏；画面略硬但换流畅。
+        // COLORONCOLOR 最快，适合逐帧缩放上屏（GDI 硬件路径，不卡顿）。
         SetStretchBltMode(target, COLORONCOLOR);
         SetBrushOrgEx(target, 0, 0, nullptr);
         StretchBlt(target, dx, dy, dw, dh, memDC_, 0, 0,
@@ -211,7 +212,7 @@ void Renderer::endFrame(HDC target, int windowW, int windowH) {
 void Renderer::drawFrom(const Renderer& source, const RectF& dest) {
     (void)dest;
     if (!memDC_ || !source.memDC_) return;
-    // 两张画布都是 kBufferW×kBufferH 的 2× 缓冲，直接整块拷贝。
+    // 两张画布都是 kBufferW×kBufferH 的缓冲，直接整块拷贝。
     BitBlt(memDC_, 0, 0, kBufferW, kBufferH, source.memDC_, 0, 0, SRCCOPY);
 }
 
@@ -521,12 +522,14 @@ float Renderer::measureText(const std::wstring& content, float size,
 void Renderer::shadow(const RectF& r, float radius, float blur,
                       std::uint32_t color, float dy) {
     if (!graphics_ || blur <= 0.0f) return;
-    const int layers = 6;
+    // 阴影只画 2 层：从 6 层降到 2 层，省掉 2/3 的圆角矩形填充，
+    // 对帧率最友好，观感上仍保留一点立体感（阴影与清晰度无关）。
+    const int layers = 2;
     for (int i = layers; i >= 1; --i) {
         const float t = static_cast<float>(i) / layers;
         const float grow = blur * t;
         const std::uint32_t layerColor =
-            withAlpha(color, t * 0.16f);
+            withAlpha(color, t * 0.20f);
         fillRoundRect(RectF(r.x - grow * 0.5f, r.y - grow * 0.5f + dy,
                             r.w + grow, r.h + grow),
                       radius + grow * 0.5f, layerColor);

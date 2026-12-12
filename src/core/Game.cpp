@@ -492,11 +492,13 @@ void Game::render() {
     }
 
     mapRenderer_.draw(renderer_, map_, time_,
-                      preview.active ? &preview : nullptr);
+                      preview.active ? &preview : nullptr, state_.waveNo,
+                      waves_.usedRouteMask(), state_.inPrep);
     towers_.draw(renderer_, map_, state_, monsters_, time_);
     monsters_.draw(renderer_, map_, state_.focusTargetId, time_);
     effects_.draw(renderer_, time_);
     ui_.draw(renderer_, state_, map_, towers_, waves_, mouse_, time_);
+    drawMinimap(renderer_);
 
     if (showFps_) {
         const std::wstring label =
@@ -516,6 +518,67 @@ void Game::render() {
         renderer_.endFrame(dc, width, height);
         ReleaseDC(hwnd_, dc);
         ValidateRect(hwnd_, nullptr);
+    }
+}
+
+void Game::drawMinimap(Renderer& renderer) {
+    // 小地图：左下角一屏看清全局（道路 / 入口 / 答卷 / 塔 / 怪）。
+    if (state_.phase != Phase::Running && state_.phase != Phase::Paused) {
+        return;
+    }
+
+    const RectF box{48.0f, 632.0f, 216.0f, 120.0f};
+    renderer.shadow(box, 8.0f, 10.0f, 0x2A000000, 3.0f);
+    renderer.fillRoundRect(box, 8.0f, 0xF21A1C20);
+    renderer.strokeRoundRect(box, 8.0f, withAlpha(theme::kGold, 0.55f), 1.0f);
+    renderer.text(L"战场", {box.x + 8.0f, box.y + 3.0f, 56.0f, 16.0f}, 9.0f,
+                  theme::kGoldPale, TextAlign::Left, TextVAlign::Middle,
+                  theme::kFontSans, true);
+
+    const float sx = box.w / config::kMapW;
+    const float sy = box.h / config::kMapH;
+    const auto toMini = [&](const Vec2& p) {
+        return Vec2{box.x + (p.x - config::kMapX) * sx,
+                    box.y + (p.y - config::kMapY) * sy};
+    };
+
+    // 道路
+    for (int route = 0; route < map_.routeCount(); ++route) {
+        const auto& pts = map_.pathPoints(route);
+        std::vector<Vec2> mini;
+        mini.reserve(pts.size());
+        for (const auto& p : pts) mini.push_back(toMini(p));
+        renderer.polyline(mini, withAlpha(theme::kRoadLight, 0.7f), 7.0f, false,
+                          false);
+    }
+
+    // 入口
+    for (int route = 0; route < map_.routeCount(); ++route) {
+        const Vec2 entry = toMini(map_.pointAtDistance(route, 0.0f));
+        renderer.fillCircle(entry, 2.6f,
+                            route == 0 ? theme::kRed : theme::kBlue);
+    }
+
+    // 两份答卷终点
+    for (int route = 0; route < map_.endCount(); ++route) {
+        const Vec2 end = toMini(map_.cellCenter(map_.endCell(route)));
+        renderer.fillCircle(end, 3.2f, theme::kRedDeep);
+        renderer.strokeCircle(end, 5.5f, withAlpha(theme::kRed, 0.7f), 1.0f);
+    }
+
+    // 塔（按学科色的小点）
+    for (const auto& tower : towers_.towers()) {
+        if (!tower || !tower->alive()) continue;
+        const Vec2 m = toMini(map_.cellCenter(tower->cell()));
+        renderer.fillCircle(m, 2.0f, tower->color());
+    }
+
+    // 怪（BOSS 稍大）
+    for (const auto& monster : monsters_.monsters()) {
+        if (!monster.alive()) continue;
+        const Vec2 m = toMini(monster.position());
+        renderer.fillCircle(m, monster.isBoss() ? 2.6f : 1.7f,
+                            monster.stats().color);
     }
 }
 

@@ -34,15 +34,15 @@ void WaveManager::buildPlans() {
         L"先放数塔和码塔；瞌睡怪会拖慢周围塔攻速"
     });
 
-    // 第 2 波：失忆怪登场，会群体净化 debuff。
+    // 第 2 波：主路封路，怪物改走侧门；失忆怪登场，会群体净化 debuff。
     waves_.push_back({
         {
-            {MonsterKind::Procrastinator, 10, 0.92f, 1.0f, 1.0f, 0},
-            {MonsterKind::Forgetful,       4, 1.90f, 1.0f, 1.0f, 0},
-            {MonsterKind::Sleepy,          4, 1.75f, 1.0f, 1.0f, 0}
+            {MonsterKind::Procrastinator, 10, 0.92f, 1.0f, 1.0f, 1},
+            {MonsterKind::Forgetful,       4, 1.90f, 1.0f, 1.0f, 1},
+            {MonsterKind::Sleepy,          4, 1.75f, 1.0f, 1.0f, 1}
         },
-        L"失忆来袭",
-        L"失忆怪会放净化光环，补一座题塔做真伤害"
+        L"失忆来袭 · 主路封闭",
+        L"主路施工！怪改走侧门，快把火力调到右侧入口"
     });
 
     // 第 3 波：侧门开启，怪分两路进攻。
@@ -256,6 +256,16 @@ void WaveManager::beginPreparation(GameState& state, float seconds) {
                          : L"第 " + std::to_wstring(waveIndex_ + 1) +
                                L" 波 · 准备",
                      2.2f);
+
+    // 封路提示：本波只开部分路线时，提醒玩家哪条路不通。
+    const int mask = usedRouteMask();
+    for (int route = 0; route < config::kRouteCount; ++route) {
+        if (!((mask >> route) & 1)) {
+            state.toast(route == 0 ? L"🚧 主路施工封闭，本波怪物只走侧门"
+                                   : L"🚧 侧门施工封闭，本波怪物只走主路",
+                        3.4f);
+        }
+    }
 }
 
 void WaveManager::beginWave(GameState& state, MonsterManager& monsters,
@@ -350,6 +360,18 @@ int WaveManager::skipReward() const {
     if (!stateInPrep_ || finished_) return 0;
     return config::kSkipBase +
            static_cast<int>(std::lround(prepTimer_ * config::kSkipPerSec));
+}
+
+int WaveManager::usedRouteMask() const {
+    int mask = 0;
+    if (waveIndex_ >= 0 && waveIndex_ < static_cast<int>(waves_.size())) {
+        for (const auto& group : waves_[waveIndex_].groups) {
+            if (group.route >= 0 && group.route < config::kRouteCount) {
+                mask |= (1 << group.route);
+            }
+        }
+    }
+    return mask == 0 ? ((1 << config::kRouteCount) - 1) : mask;
 }
 
 bool WaveManager::skipPreparation(GameState& state, MonsterManager& monsters,

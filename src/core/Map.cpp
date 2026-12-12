@@ -11,8 +11,6 @@
 namespace cwd {
 namespace {
 
-const Cell kEndCell{config::kRows - 1, 12};
-
 } // namespace
 
 Map::Map() {
@@ -40,7 +38,10 @@ TileType Map::tile(const Cell& cell) const {
 }
 
 bool Map::isRoad(const Cell& cell) const {
-    return inBounds(cell) && tiles_[cell.r][cell.c] == TileType::Road;
+    if (!inBounds(cell)) return false;
+    const TileType t = tiles_[cell.r][cell.c];
+    return t == TileType::Road || t == TileType::SlowRoad ||
+           t == TileType::SpeedRoad;
 }
 
 bool Map::isEnd(const Cell& cell) const {
@@ -48,8 +49,30 @@ bool Map::isEnd(const Cell& cell) const {
 }
 
 bool Map::canBuild(const Cell& cell) const {
-    return inBounds(cell) && tiles_[cell.r][cell.c] == TileType::Grass &&
-           !occupied_[cell.r][cell.c];
+    if (!inBounds(cell) || occupied_[cell.r][cell.c]) return false;
+    const TileType t = tiles_[cell.r][cell.c];
+    return t == TileType::Grass || t == TileType::Stage;
+}
+
+float Map::terrainSpeedFactor(const Cell& cell) const {
+    switch (tile(cell)) {
+        case TileType::SlowRoad:  return 0.55f;
+        case TileType::SpeedRoad: return 1.35f;
+        default:                  return 1.0f;
+    }
+}
+
+bool Map::isStage(const Cell& cell) const {
+    return inBounds(cell) && tiles_[cell.r][cell.c] == TileType::Stage;
+}
+
+float Map::towerDamageBonus(const Cell& cell) const {
+    return isStage(cell) ? 1.35f : 1.0f;
+}
+
+Cell Map::endCell(int route) const {
+    if (route < 0 || route >= static_cast<int>(waypoints_.size())) return {-1, -1};
+    return waypoints_[route].back();
 }
 
 void Map::occupy(const Cell& cell, bool value) {
@@ -86,7 +109,10 @@ Cell Map::cellFromPoint(const Vec2& point) const {
 
 void Map::addRoadCell(const Cell& cell) {
     if (!inBounds(cell)) return;
-    if (cell == kEndCell) return; // 终点单独用 End 瓦片绘制
+    // 终点答卷格单独用 End 瓦片绘制，不计入道路。
+    for (int r = 0; r < config::kRouteCount; ++r) {
+        if (cell == waypoints_[r].back()) return;
+    }
     if (tiles_[cell.r][cell.c] != TileType::Road) {
         tiles_[cell.r][cell.c] = TileType::Road;
         roadCells_.push_back(cell);
@@ -113,12 +139,12 @@ void Map::buildPath() {
     cumulative_.clear();
     pathLength_.clear();
 
-    // 两条进攻路线，共享右下角答卷终点：
-    //   0 号主路 —— 上方入口，先下、右拐、再下，从上方进入答卷；
-    //   1 号侧路 —— 左方入口，中段横插，从左侧汇入同一答卷。
+    // 两条 S 形进攻路线，覆盖全图，终点分别是左下、右下两份答卷：
+    //   0 号主路 —— 上方入口，蛇形向下，汇入右下答卷 {10,17}；
+    //   1 号侧路 —— 上方入口，蛇形向下，汇入左下答卷 {10,0}。
     waypoints_ = {
-        {{0, 2}, {2, 2}, {2, 7}, {5, 7}, {5, 12}, {8, 12}},
-        {{3, 0}, {3, 4}, {6, 4}, {6, 9}, {8, 9}, {8, 12}}
+        {{0, 1}, {2, 1}, {2, 6}, {4, 6}, {4, 10}, {7, 10}, {7, 14}, {9, 14}, {9, 17}},
+        {{0, 16}, {2, 16}, {2, 11}, {5, 11}, {5, 7}, {8, 7}, {8, 3}, {9, 3}, {9, 0}}
     };
 
     const std::size_t routes = waypoints_.size();
@@ -132,14 +158,10 @@ void Map::buildPath() {
             addSegment(waypoints_[route][i], waypoints_[route][i + 1]);
         }
 
-        // 采样点：从地图外“走进来”，保证怪物是逐步出现的。
+        // 采样点：两条路都从地图上方“走进来”。
         auto& pts = pathPoints_[route];
         const Vec2 first = cellCenter(waypoints_[route].front());
-        if (route == 0) {
-            pts.push_back({first.x, config::kMapY - 30.0f});
-        } else {
-            pts.push_back({config::kMapX - 30.0f, first.y});
-        }
+        pts.push_back({first.x, config::kMapY - 30.0f});
         for (const auto& wp : waypoints_[route]) {
             const Vec2 p = cellCenter(wp);
             if (pts.empty() || distanceSq(pts.back(), p) > 0.01f) {
@@ -155,7 +177,39 @@ void Map::buildPath() {
         pathLength_[route] = cum.empty() ? 0.0f : cum.back();
     }
 
-    tiles_[kEndCell.r][kEndCell.c] = TileType::End;
+    // 地形标记：减速带 / 加速带 / 讲台障碍 / 舞台 buff 格。
+    {
+        const Cell slow[] = {{3, 6}};
+        const Cell fast[] = {{6, 7}, {7, 7}};
+        const Cell obstacle[] = {{4, 12}, {8, 8}};
+        const Cell stage[] = {{3, 13}, {6, 3}};
+        for (const Cell& c : slow) {
+            if (tiles_[c.r][c.c] == TileType::Road) {
+                tiles_[c.r][c.c] = TileType::SlowRoad;
+            }
+        }
+        for (const Cell& c : fast) {
+            if (tiles_[c.r][c.c] == TileType::Road) {
+                tiles_[c.r][c.c] = TileType::SpeedRoad;
+            }
+        }
+        for (const Cell& c : obstacle) {
+            if (tiles_[c.r][c.c] == TileType::Grass) {
+                tiles_[c.r][c.c] = TileType::Obstacle;
+            }
+        }
+        for (const Cell& c : stage) {
+            if (tiles_[c.r][c.c] == TileType::Grass) {
+                tiles_[c.r][c.c] = TileType::Stage;
+            }
+        }
+    }
+
+    // 两份答卷终点。
+    for (int route = 0; route < config::kRouteCount; ++route) {
+        const Cell end = endCell(route);
+        if (inBounds(end)) tiles_[end.r][end.c] = TileType::End;
+    }
 }
 
 Vec2 Map::pointAtDistance(int route, float d) const {
@@ -199,9 +253,13 @@ int Map::distanceToRoad(const Cell& cell) const {
         const int d = std::abs(road.r - cell.r) + std::abs(road.c - cell.c);
         best = std::min(best, d);
     }
-    const int endDist = std::abs(kEndCell.r - cell.r) +
-                        std::abs(kEndCell.c - cell.c);
-    return std::min(best, endDist);
+    for (int route = 0; route < config::kRouteCount; ++route) {
+        const Cell end = endCell(route);
+        if (!end.valid()) continue;
+        best = std::min(best,
+                        std::abs(end.r - cell.r) + std::abs(end.c - cell.c));
+    }
+    return best;
 }
 
 bool Map::nearRoad(const Cell& cell, int radiusCells) const {

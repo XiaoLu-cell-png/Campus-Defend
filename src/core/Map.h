@@ -18,9 +18,13 @@
 namespace cwd {
 
 enum class TileType {
-    Grass,
-    Road,
-    End
+    Grass,      // 草地：可建塔
+    Road,       // 道路：怪物行走
+    End,        // 终点答卷
+    SlowRoad,   // 减速带：怪物经过时移速降低
+    SpeedRoad,  // 加速带：怪物经过时移速提升
+    Obstacle,   // 讲台障碍：不可建塔的装饰格
+    Stage       // 舞台 buff 格：可建塔，塔在此 +伤害
 };
 
 class Map {
@@ -38,6 +42,13 @@ public:
     bool canBuild(const Cell& cell) const;  // 地形允许 + 未被塔占用
     bool canPlace(const Cell& cell) const { return canBuild(cell); }
 
+    // 地形对怪物移速的影响：减速带 0.55、加速带 1.35、其余 1.0。
+    float terrainSpeedFactor(const Cell& cell) const;
+
+    // 舞台 buff 格：塔放在这里额外 +35% 伤害。
+    bool isStage(const Cell& cell) const;
+    float towerDamageBonus(const Cell& cell) const;
+
     void occupy(const Cell& cell, bool value);
     bool occupied(const Cell& cell) const;
 
@@ -48,6 +59,8 @@ public:
 
     // ---- 路径（支持多条进攻路线，怪物按 route 选择） ------------------------
     int routeCount() const { return config::kRouteCount; }
+    int endCount() const { return config::kEndCount; }
+    Cell endCell(int route) const;  // 该路线的终点答卷格子
     const std::vector<Cell>& pathCells() const { return roadCells_; }
     const std::vector<Vec2>& pathPoints(int route = 0) const {
         return pathPoints_[route];

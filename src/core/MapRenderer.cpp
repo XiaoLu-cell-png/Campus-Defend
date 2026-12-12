@@ -23,10 +23,31 @@ Vec2 offsetPoint(const Vec2& p, float dx, float dy) {
     return {p.x + dx, p.y + dy};
 }
 
+// 波次 → 时段：8 波从清晨一路考到通宵。
+struct AmbientTone {
+    const wchar_t* label;
+    std::uint32_t color;  // ARGB，alpha 即色调叠加强度
+};
+
+AmbientTone ambientForWave(int wave) {
+    switch (wave) {
+        case 1:  return {L"清晨", 0x16FFD9A0};
+        case 2:  return {L"上午", 0x08FFFFFF};
+        case 3:  return {L"正午", 0x00FFFFFF};
+        case 4:  return {L"午后", 0x14FFBE62};
+        case 5:  return {L"黄昏", 0x28FF8A3E};
+        case 6:  return {L"傍晚", 0x2E5A4A8E};
+        case 7:  return {L"深夜", 0x4610183C};
+        case 8:  return {L"通宵", 0x540A0E24};
+        default: return {L"", 0x00FFFFFF};
+    }
+}
+
 } // namespace
 
 void MapRenderer::draw(Renderer& renderer, const Map& map, float time,
-                       const MapPreview* preview) {
+                       const MapPreview* preview, int waveNo,
+                       int usedRouteMask, bool inPrep) {
     const RectF mapRect{config::kMapX, config::kMapY, config::kMapW,
                         config::kMapH};
 
@@ -45,6 +66,7 @@ void MapRenderer::draw(Renderer& renderer, const Map& map, float time,
         drawCampusDecor(cache_, map, time);
         drawCornerMarks(cache_, map);
         drawRoad(cache_, map, time);
+        drawTerrain(cache_, map);
         drawEntry(cache_, map, time);
         drawAnswerSheet(cache_, map, time);
         cacheReady_ = true;
@@ -52,6 +74,14 @@ void MapRenderer::draw(Renderer& renderer, const Map& map, float time,
     renderer.drawFrom(cache_, RectF{0.0f, 0.0f,
                                     static_cast<float>(theme::kCanvasW),
                                     static_cast<float>(theme::kCanvasH)});
+
+    // 波次昼夜色调：叠加在地图背景上（塔和怪保持清晰）。
+    drawAmbient(renderer, map, waveNo);
+
+    // 准备阶段：高亮本波会走的路，封路画红叉。
+    if (inPrep) {
+        drawRouteHighlight(renderer, map, usedRouteMask, time);
+    }
 
     if (preview && preview->active) {
         drawPreview(renderer, map, *preview, time);
@@ -101,7 +131,7 @@ void MapRenderer::drawPaper(Renderer& renderer, const Map& map, float time) {
 
     // 地图内左上角的考场标签
     const RectF tag{config::kMapX + 10.0f, config::kMapY + 9.0f, 118.0f, 24.0f};
-    renderer.fillRoundRect(tag, 6.0f, 0xEFFFFCF3);
+    renderer.fillRoundRect(tag, 6.0f, 0xE63A424C);
     renderer.strokeRoundRect(tag, 6.0f, withAlpha(theme::kLineStrong, 0.75f),
                              1.0f);
     renderer.fillCircle({tag.x + 12.0f, tag.y + 12.0f}, 3.0f, theme::kRed);
@@ -162,7 +192,7 @@ void MapRenderer::drawCampusDecor(Renderer& renderer, const Map& map,
     {
         const RectF cell = map.cellRect({1, 13});
         const Vec2 center{cell.cx(), cell.cy()};
-        renderer.fillCircle(center, 17.0f, withAlpha(theme::kPaperDeep, 0.55f));
+        renderer.fillCircle(center, 17.0f, withAlpha(theme::kChalk, 0.55f));
         renderer.strokeCircle(center, 17.0f,
                               withAlpha(theme::kLineStrong, 0.55f), 1.0f);
         for (int i = 0; i < 12; ++i) {
@@ -179,17 +209,17 @@ void MapRenderer::drawCampusDecor(Renderer& renderer, const Map& map,
                         center.y + std::sin(hour * 0.5235988f) * 9.0f};
         const Vec2 mEnd{center.x + std::cos(minute * 0.1047198f) * 12.0f,
                         center.y + std::sin(minute * 0.1047198f) * 12.0f};
-        renderer.line(center, hEnd, withAlpha(theme::kInkSoft, 0.55f), 1.6f);
-        renderer.line(center, mEnd, withAlpha(theme::kInkSoft, 0.42f), 1.0f);
-        renderer.fillCircle(center, 1.6f, withAlpha(theme::kInkSoft, 0.6f));
+        renderer.line(center, hEnd, withAlpha(theme::kPaperDeep, 0.75f), 1.6f);
+        renderer.line(center, mEnd, withAlpha(theme::kPaperDeep, 0.6f), 1.0f);
+        renderer.fillCircle(center, 1.6f, withAlpha(theme::kPaperDeep, 0.8f));
     }
 
     // 公告栏：三张歪斜的便签纸。
     {
-        const RectF cell = map.cellRect({2, 13});
+        const RectF cell = map.cellRect({1, 15});
         const RectF board{cell.x + 4.0f, cell.y + 3.0f, cell.w - 8.0f,
                           cell.h - 7.0f};
-        renderer.fillRoundRect(board, 4.0f, withAlpha(theme::kPaper, 0.72f));
+        renderer.fillRoundRect(board, 4.0f, withAlpha(theme::kChalk, 0.72f));
         renderer.strokeRoundRect(board, 4.0f,
                                  withAlpha(theme::kLineStrong, 0.45f), 0.9f);
         for (int i = 0; i < 3; ++i) {
@@ -219,15 +249,15 @@ void MapRenderer::drawCampusDecor(Renderer& renderer, const Map& map,
                              baseY - static_cast<float>(i) * 4.0f,
                              22.0f - static_cast<float>(i) * 2.0f, 4.0f};
             renderer.fillRoundRect(book, 1.0f,
-                                   withAlpha(i == 1 ? theme::kGoldWash
-                                                    : theme::kPaperDeep,
+                                   withAlpha(i == 1 ? theme::kGoldPale
+                                                    : theme::kChalk,
                                              0.72f));
             renderer.strokeRoundRect(book, 1.0f,
                                      withAlpha(theme::kLineStrong, 0.32f),
                                      0.6f);
         }
         const RectF pot{cell.x + 1.0f, cell.y + 9.0f, 12.0f, 14.0f};
-        renderer.fillRoundRect(pot, 3.0f, withAlpha(theme::kRoadEdge, 0.38f));
+        renderer.fillRoundRect(pot, 3.0f, withAlpha(theme::kChalk, 0.5f));
         renderer.line({pot.cx(), pot.y},
                       {pot.cx() + sway, pot.y - 9.0f},
                       withAlpha(theme::kGreen, 0.45f), 1.2f);
@@ -243,7 +273,7 @@ void MapRenderer::drawCampusDecor(Renderer& renderer, const Map& map,
         const RectF b = map.cellRect({1, 6});
         const RectF court{a.x - 2.0f, a.y + 8.0f, (b.right() - a.x) + 2.0f,
                           a.h - 16.0f};
-        renderer.fillRoundRect(court, 6.0f, withAlpha(theme::kRoadLight, 0.5f));
+        renderer.fillRoundRect(court, 6.0f, withAlpha(theme::kChalk, 0.18f));
         renderer.strokeRoundRect(court, 6.0f,
                                  withAlpha(theme::kLineStrong, 0.55f), 1.0f);
         renderer.line({court.cx(), court.y + 2.0f},
@@ -325,6 +355,89 @@ void MapRenderer::drawRoad(Renderer& renderer, const Map& map, float time) {
     }
 }
 
+void MapRenderer::drawTerrain(Renderer& renderer, const Map& map) {
+    for (int r = 0; r < map.rows(); ++r) {
+        for (int c = 0; c < map.cols(); ++c) {
+            const Cell cell{r, c};
+            const TileType t = map.tile(cell);
+            if (t == TileType::SlowRoad) {
+                const RectF cr = map.cellRect(cell).inset(7.0f);
+                renderer.fillRoundRect(cr, 6.0f, withAlpha(theme::kBlue, 0.30f));
+                renderer.strokeRoundRect(cr, 6.0f,
+                                         withAlpha(theme::kBlue, 0.75f), 1.2f);
+                renderer.text(L"缓", cr, 13.0f, theme::kBlue, TextAlign::Center,
+                              TextVAlign::Middle, theme::kFontSerif, true);
+            } else if (t == TileType::SpeedRoad) {
+                const RectF cr = map.cellRect(cell).inset(7.0f);
+                renderer.fillRoundRect(cr, 6.0f, withAlpha(0xFFD08040, 0.30f));
+                renderer.strokeRoundRect(cr, 6.0f,
+                                         withAlpha(0xFFC06830, 0.75f), 1.2f);
+                renderer.text(L"急", cr, 13.0f, 0xFFB0531F, TextAlign::Center,
+                              TextVAlign::Middle, theme::kFontSerif, true);
+            } else if (t == TileType::Obstacle) {
+                const RectF cr = map.cellRect(cell).inset(9.0f);
+                renderer.fillRoundRect(cr, 7.0f, 0xFF8B6B4A);
+                renderer.strokeRoundRect(cr, 7.0f, withAlpha(0xFF4E3A22, 0.7f),
+                                         1.2f);
+                renderer.text(L"讲", {cr.x, cr.y - 1.0f, cr.w, cr.h}, 13.0f,
+                              0xFFFFF6E0, TextAlign::Center,
+                              TextVAlign::Middle, theme::kFontSerif, true);
+            } else if (t == TileType::Stage) {
+                // 舞台 buff 格：放塔在此 +35% 伤害，金色高亮。
+                const RectF cr = map.cellRect(cell).inset(5.0f);
+                renderer.fillRoundRect(cr, 7.0f, withAlpha(theme::kGold, 0.22f));
+                renderer.strokeRoundRect(cr, 7.0f,
+                                         withAlpha(theme::kGoldDeep, 0.9f), 1.5f);
+                renderer.text(L"舞台", cr, 11.0f, theme::kGoldDeep,
+                              TextAlign::Center, TextVAlign::Middle,
+                              theme::kFontSerif, true);
+            }
+        }
+    }
+}
+
+void MapRenderer::drawAmbient(Renderer& renderer, const Map& map, int waveNo) {
+    const AmbientTone tone = ambientForWave(waveNo);
+    if ((tone.color >> 24) == 0) return;  // 正午无色调
+
+    const RectF mapRect{config::kMapX, config::kMapY, config::kMapW,
+                        config::kMapH};
+    renderer.fillRect(mapRect, tone.color);
+
+    // 右上角时段标签
+    const RectF chip{mapRect.right() - 108.0f, mapRect.y + 10.0f, 96.0f, 24.0f};
+    renderer.fillRoundRect(chip, 12.0f, 0xD6181A20);
+    renderer.strokeRoundRect(chip, 12.0f, withAlpha(theme::kGold, 0.45f), 1.0f);
+    renderer.text(tone.label, chip, 10.0f, 0xFFF5E9C8, TextAlign::Center,
+                  TextVAlign::Middle, theme::kFontSans, true);
+}
+
+void MapRenderer::drawRouteHighlight(Renderer& renderer, const Map& map,
+                                     int usedRouteMask, float time) {
+    const float pulse = 0.5f + 0.5f * std::sin(time * 3.2f);
+    for (int route = 0; route < map.routeCount(); ++route) {
+        const bool used = ((usedRouteMask >> route) & 1) != 0;
+        const auto& pts = map.pathPoints(route);
+        if (pts.size() < 2) continue;
+
+        const Vec2 entry = map.cellCenter(map.waypoints(route).front());
+        if (used) {
+            // 启用路线：金色高亮覆盖 + 入口呼吸圈。
+            renderer.polyline(pts, withAlpha(theme::kGold, 0.16f + 0.10f * pulse),
+                              44.0f, false, false);
+            renderer.strokeCircle(entry, 20.0f + pulse * 5.0f,
+                                  withAlpha(theme::kGold, 0.85f), 2.0f);
+        } else {
+            // 封路：入口画红叉。
+            const float s = 11.0f;
+            renderer.line({entry.x - s, entry.y - s}, {entry.x + s, entry.y + s},
+                          withAlpha(theme::kRed, 0.9f), 4.0f);
+            renderer.line({entry.x - s, entry.y + s}, {entry.x + s, entry.y - s},
+                          withAlpha(theme::kRed, 0.9f), 4.0f);
+        }
+    }
+}
+
 void MapRenderer::drawEntry(Renderer& renderer, const Map& map, float time) {
     for (int route = 0; route < map.routeCount(); ++route) {
         const Cell start = map.waypoints(route).empty()
@@ -336,41 +449,21 @@ void MapRenderer::drawEntry(Renderer& renderer, const Map& map, float time) {
         const std::uint32_t flagDeep = route == 0 ? theme::kRedDeep : theme::kBlue;
         const std::uint32_t flagWash = route == 0 ? theme::kRedWash : theme::kBlueWash;
 
-        if (route == 0) {
-            // 上方入口小旗
-            const float postX = p.x - 25.0f;
-            renderer.line({postX, config::kMapY + 12.0f},
-                          {postX, config::kMapY + 54.0f},
-                          withAlpha(flagColor, 0.8f), 1.6f);
-            const Vec2 flagA{postX + 1.0f, config::kMapY + 14.0f};
-            const Vec2 flagB{postX + 34.0f, config::kMapY + 21.0f};
-            const Vec2 flagC{postX + 1.0f, config::kMapY + 30.0f};
-            renderer.fillPolygon({flagA, flagB, flagC},
-                                 withAlpha(flagWash, 0.95f));
-            renderer.polyline({flagA, flagB, flagC}, withAlpha(flagColor, 0.75f),
-                              0.9f);
-            renderer.text(L"入口", RectF(postX + 4.0f, config::kMapY + 15.0f,
-                                         26.0f, 14.0f),
-                          8.5f, flagDeep, TextAlign::Left, TextVAlign::Middle,
-                          theme::kFontSans, true);
-        } else {
-            // 左方侧门小旗（横向）
-            const float postY = p.y - 25.0f;
-            renderer.line({config::kMapX + 12.0f, postY},
-                          {config::kMapX + 54.0f, postY},
-                          withAlpha(flagColor, 0.8f), 1.6f);
-            const Vec2 flagA{config::kMapX + 14.0f, postY + 1.0f};
-            const Vec2 flagB{config::kMapX + 21.0f, postY + 34.0f};
-            const Vec2 flagC{config::kMapX + 30.0f, postY + 1.0f};
-            renderer.fillPolygon({flagA, flagB, flagC},
-                                 withAlpha(flagWash, 0.95f));
-            renderer.polyline({flagA, flagB, flagC}, withAlpha(flagColor, 0.75f),
-                              0.9f);
-            renderer.text(L"侧门", RectF(config::kMapX + 15.0f, postY + 4.0f,
-                                         26.0f, 14.0f),
-                          8.5f, flagDeep, TextAlign::Left, TextVAlign::Middle,
-                          theme::kFontSans, true);
-        }
+        // 两条路都从上方入口进入，各自画一面小旗。
+        const float postX = p.x - 25.0f;
+        renderer.line({postX, config::kMapY + 12.0f},
+                      {postX, config::kMapY + 54.0f},
+                      withAlpha(flagColor, 0.8f), 1.6f);
+        const Vec2 flagA{postX + 1.0f, config::kMapY + 14.0f};
+        const Vec2 flagB{postX + 34.0f, config::kMapY + 21.0f};
+        const Vec2 flagC{postX + 1.0f, config::kMapY + 30.0f};
+        renderer.fillPolygon({flagA, flagB, flagC}, withAlpha(flagWash, 0.95f));
+        renderer.polyline({flagA, flagB, flagC}, withAlpha(flagColor, 0.75f),
+                          0.9f);
+        renderer.text(route == 0 ? L"入口" : L"侧门",
+                      RectF(postX + 4.0f, config::kMapY + 15.0f, 26.0f, 14.0f),
+                      8.5f, flagDeep, TextAlign::Left, TextVAlign::Middle,
+                      theme::kFontSans, true);
 
         // 入口地面的呼吸圈
         renderer.strokeCircle(p, 21.0f, withAlpha(flagColor, 0.35f * pulse),
@@ -381,48 +474,50 @@ void MapRenderer::drawEntry(Renderer& renderer, const Map& map, float time) {
 
 void MapRenderer::drawAnswerSheet(Renderer& renderer, const Map& map,
                                   float time) {
-    const Cell end{config::kRows - 1, 12};
-    const Vec2 p = map.cellCenter(end);
-    const float bob = std::sin(time * 1.8f) * 0.8f;
+    for (int route = 0; route < map.endCount(); ++route) {
+        const Cell end = map.endCell(route);
+        const Vec2 p = map.cellCenter(end);
+        const float bob = std::sin(time * 1.8f + route * 1.3f) * 0.8f;
 
-    const RectF paper(p.x - 34.0f, p.y - 29.0f + bob, 72.0f, 62.0f);
-    renderer.shadow(paper, 3.0f, 7.0f, 0x26000000, 3.0f);
-    renderer.fillRoundRect(paper, 3.0f, 0xFFFFFDF6);
-    renderer.strokeRoundRect(paper, 3.0f, theme::kLineStrong, 1.0f);
+        const RectF paper(p.x - 34.0f, p.y - 29.0f + bob, 72.0f, 62.0f);
+        renderer.shadow(paper, 3.0f, 7.0f, 0x26000000, 3.0f);
+        renderer.fillRoundRect(paper, 3.0f, 0xFFFFFDF6);
+        renderer.strokeRoundRect(paper, 3.0f, theme::kLineStrong, 1.0f);
 
-    // 试卷折角
-    const Vec2 corner{paper.right() - 12.0f, paper.y + 1.0f};
-    renderer.fillPolygon({corner, {paper.right() - 1.0f, paper.y + 1.0f},
-                          {paper.right() - 1.0f, paper.y + 12.0f}},
-                         theme::kPaperDeep);
+        // 试卷折角
+        const Vec2 corner{paper.right() - 12.0f, paper.y + 1.0f};
+        renderer.fillPolygon({corner, {paper.right() - 1.0f, paper.y + 1.0f},
+                              {paper.right() - 1.0f, paper.y + 12.0f}},
+                             theme::kPaperDeep);
 
-    // 试卷抬头与横线
-    renderer.text(L"期末答卷", RectF(paper.x + 5.0f, paper.y + 4.0f,
-                                  paper.w - 12.0f, 14.0f),
-                  8.5f, theme::kRedDeep, TextAlign::Center,
-                  TextVAlign::Middle, theme::kFontSerif, true);
-    for (int i = 0; i < 3; ++i) {
-        renderer.line({paper.x + 9.0f, paper.y + 24.0f + i * 8.0f},
-                      {paper.right() - 9.0f, paper.y + 24.0f + i * 8.0f},
-                      withAlpha(theme::kLine, 0.9f), 0.8f);
+        // 试卷抬头与横线
+        renderer.text(L"期末答卷", RectF(paper.x + 5.0f, paper.y + 4.0f,
+                                      paper.w - 12.0f, 14.0f),
+                      8.5f, theme::kRedDeep, TextAlign::Center,
+                      TextVAlign::Middle, theme::kFontSerif, true);
+        for (int i = 0; i < 3; ++i) {
+            renderer.line({paper.x + 9.0f, paper.y + 24.0f + i * 8.0f},
+                          {paper.right() - 9.0f, paper.y + 24.0f + i * 8.0f},
+                          withAlpha(theme::kLine, 0.9f), 0.8f);
+        }
+
+        // 红色对勾
+        renderer.strokeCircle({paper.x + 17.0f, paper.bottom() - 14.0f}, 7.0f,
+                              withAlpha(theme::kRed, 0.85f), 1.0f);
+        renderer.text(L"√", RectF(paper.x + 10.0f, paper.bottom() - 22.0f, 15.0f,
+                                 15.0f),
+                      10.0f, theme::kRedDeep, TextAlign::Center,
+                      TextVAlign::Middle, theme::kFontSans, true);
+
+        // 朱砂印章
+        const RectF seal(paper.right() - 27.0f, paper.bottom() - 25.0f, 18.0f,
+                         18.0f);
+        renderer.fillRoundRect(seal, 2.0f, withAlpha(theme::kRed, 0.10f));
+        renderer.strokeRoundRect(seal, 2.0f, withAlpha(theme::kRed, 0.88f), 1.2f);
+        renderer.text(L"守", RectF(seal.x, seal.y + 1.0f, seal.w, seal.h),
+                      10.0f, theme::kRedDeep, TextAlign::Center,
+                      TextVAlign::Middle, theme::kFontSerif, true);
     }
-
-    // 红色对勾
-    renderer.strokeCircle({paper.x + 17.0f, paper.bottom() - 14.0f}, 7.0f,
-                          withAlpha(theme::kRed, 0.85f), 1.0f);
-    renderer.text(L"√", RectF(paper.x + 10.0f, paper.bottom() - 22.0f, 15.0f,
-                             15.0f),
-                  10.0f, theme::kRedDeep, TextAlign::Center,
-                  TextVAlign::Middle, theme::kFontSans, true);
-
-    // 朱砂印章
-    const RectF seal(paper.right() - 27.0f, paper.bottom() - 25.0f, 18.0f,
-                     18.0f);
-    renderer.fillRoundRect(seal, 2.0f, withAlpha(theme::kRed, 0.10f));
-    renderer.strokeRoundRect(seal, 2.0f, withAlpha(theme::kRed, 0.88f), 1.2f);
-    renderer.text(L"守", RectF(seal.x, seal.y + 1.0f, seal.w, seal.h),
-                  10.0f, theme::kRedDeep, TextAlign::Center,
-                  TextVAlign::Middle, theme::kFontSerif, true);
 }
 
 void MapRenderer::drawPreview(Renderer& renderer, const Map& map,
