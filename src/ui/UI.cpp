@@ -39,6 +39,7 @@ RectF cardRect(int index) {
 }
 
 RectF sellRect() { return {1234.0f, 584.0f, 124.0f, 28.0f}; }
+RectF upgradeRect() { return {1100.0f, 584.0f, 120.0f, 28.0f}; }
 RectF skipRect() { return {kPanelX + 16.0f, 640.0f, 386.0f, 42.0f}; }
 RectF helpRect() { return {1368.0f, 32.0f, 34.0f, 34.0f}; }
 RectF shovelRect() { return {318.0f, 28.0f, 116.0f, 58.0f}; }
@@ -64,7 +65,8 @@ std::wstring rangeText(float cells) {
 // DPS 估算：伤害 / 攻击间隔，便于玩家横向比较塔的输出。
 int dpsOf(const TowerStats& s) {
     if (s.interval <= 0.0f) return 0;
-    return static_cast<int>(std::lround(s.damage / s.interval));
+    const int shots = s.programShots > 1 ? s.programShots : 1;
+    return static_cast<int>(std::lround(s.damage * shots / s.interval));
 }
 
 std::wstring timeText(float seconds) {
@@ -447,6 +449,9 @@ void UI::drawTowerCard(Renderer& renderer, const GameState& state,
     if (s.aura) {
         statLine = L"光环 +" + percentText(s.auraBonus) + L" · 范围 " +
                    rangeText(s.rangeCells);
+    } else if (s.percentMaxHp > 0.0f) {
+        statLine = L"全图 · " + std::to_wstring(static_cast<int>(s.interval)) +
+                   L"s · 生命 " + percentText(s.percentMaxHp);
     } else if (s.damage <= 0.0f &&
                (s.slowPercent > 0.0f || s.stunDuration > 0.0f)) {
         // 纯控制塔（翻译）
@@ -455,6 +460,9 @@ void UI::drawTowerCard(Renderer& renderer, const GameState& state,
     } else if (s.damage <= 0.0f) {
         // 纯肉盾塔（体 / 体测）
         statLine = L"耐久 " + std::to_wstring(s.maxHp);
+    } else if (s.programShots > 1) {
+        statLine = L"连发 " + std::to_wstring(s.programShots) +
+                   L" · DPS " + std::to_wstring(dpsOf(s));
     } else {
         statLine = L"伤 " + std::to_wstring(static_cast<int>(s.damage)) +
                    L" · DPS " + std::to_wstring(dpsOf(s)) + L" · 射程 " +
@@ -532,6 +540,11 @@ void UI::drawSelection(Renderer& renderer, const GameState& state,
         renderer.text(L"合体塔", {box.x + 58.0f, box.y + 30.0f, 48.0f, 14.0f},
                       7.0f, theme::kGoldDeep, TextAlign::Center,
                       TextVAlign::Middle, theme::kFontSans, true);
+        renderer.text(L"Lv." + std::to_wstring(tower->level()) + L"/" +
+                          std::to_wstring(Tower::kMaxLevel),
+                      {box.x + 110.0f, box.y + 30.0f, 70.0f, 14.0f}, 7.2f,
+                      theme::kGoldDeep, TextAlign::Left, TextVAlign::Middle,
+                      theme::kFontSans, true);
     } else {
         renderer.text(s.role, {box.x + 58.0f, box.y + 30.0f, 230.0f, 14.0f},
                       7.5f, theme::kInkSoft, TextAlign::Left,
@@ -547,12 +560,23 @@ void UI::drawSelection(Renderer& renderer, const GameState& state,
                       std::to_wstring(static_cast<int>(s.healPerSecond)) +
                       L"/秒";
         }
+    } else if (s.percentMaxHp > 0.0f) {
+        detail = L"全图 · " + std::to_wstring(static_cast<int>(s.interval)) +
+                 L" 秒 · 最大生命 " + percentText(s.percentMaxHp);
     } else if (s.damage <= 0.0f &&
                (s.slowPercent > 0.0f || s.stunDuration > 0.0f)) {
         detail = L"减速 " + percentText(s.slowPercent);
-        if (s.stunDuration > 0.0f) detail += L"　眩晕";
+        if (s.stunDuration > 0.0f) detail += L"　眩晕 " + timeText(s.stunDuration);
+        if (s.postStunSlowPercent > 0.0f) {
+            detail += L"　后减速 " + percentText(s.postStunSlowPercent) +
+                      L"/" + timeText(s.postStunSlowDuration);
+        }
     } else if (s.damage <= 0.0f) {
         detail = L"耐久 " + std::to_wstring(s.maxHp);
+    } else if (s.programShots > 1) {
+        detail = L"连发 " + std::to_wstring(s.programShots) +
+                 L"　每发 " + std::to_wstring(static_cast<int>(s.damage)) +
+                 L"　DPS " + std::to_wstring(dpsOf(s));
     } else {
         detail = L"伤害 " + std::to_wstring(static_cast<int>(s.damage)) +
                  L"　DPS " + std::to_wstring(dpsOf(s)) + L"　射程 " +
@@ -581,6 +605,27 @@ void UI::drawSelection(Renderer& renderer, const GameState& state,
                   {box.x + 12.0f, box.y + 85.0f, 190.0f, 16.0f}, 7.5f,
                   theme::kInkSoft, TextAlign::Left, TextVAlign::Middle,
                   theme::kFontMono, false);
+
+    // 升级按钮（仅合成塔）
+    if (tower->isMerged()) {
+        const RectF upgrade = upgradeRect();
+        const bool canUpgrade = tower->canUpgrade();
+        renderer.fillRoundRect(upgrade, 8.0f,
+                               canUpgrade ? theme::kGoldWash
+                                          : 0x228A7A5A);
+        renderer.strokeRoundRect(upgrade, 8.0f,
+                                 withAlpha(canUpgrade ? theme::kGold
+                                                      : theme::kLine,
+                                           canUpgrade ? 0.65f : 0.4f),
+                                 1.0f);
+        const std::wstring upgradeText =
+            canUpgrade ? (L"升级 " + std::to_wstring(tower->upgradeCost()))
+                       : L"已满级";
+        renderer.text(upgradeText, upgrade, 8.0f,
+                      canUpgrade ? theme::kGoldDeep : theme::kInkFaint,
+                      TextAlign::Center, TextVAlign::Middle,
+                      theme::kFontSans, true);
+    }
 
     // 拆除按钮
     const RectF sell = sellRect();
@@ -1120,6 +1165,12 @@ UiAction UI::handleClick(const Vec2& point, GameState& state, const Map& map,
     if (skipRect().contains(point) && waves.inPreparation() &&
         state.phase == Phase::Running) {
         return UiAction::SkipPrep;
+    }
+
+    // 升级
+    if (upgradeRect().contains(point) && state.selectedCell.valid()) {
+        const Tower* tower = towers.find(state.selectedCell);
+        if (tower && tower->isMerged()) return UiAction::UpgradeSelected;
     }
 
     // 拆除

@@ -539,4 +539,22 @@ void MonsterManager::stunArea(const Vec2& center, float radius, float duration) 
     }
 }
 
+void MonsterManager::applyPostStunSlow(int id, float percent,
+                                       float duration) {
+    if (Monster* monster = find(id)) {
+        monster->applyPostStunSlow(percent, duration);
+    }
+}
+
+void MonsterManager::postStunSlowArea(const Vec2& center, float radius,
+                                      float percent, float duration) {
+    const float r2 = radius * radius;
+    for (auto& monster : monsters_) {
+        if (!monster.alive()) continue;
+        if (distSq(monster.position(), center) <= r2) {
+            monster.applyPostStunSlow(percent, duration);
+        }
+    }
+}
+
 } // namespace cwd

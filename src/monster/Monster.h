@@ -11,6 +11,7 @@
 #include "../core/Config.h"
 #include "../core/Types.h"
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -100,8 +101,14 @@ public:
     void markLeaked() { leaked_ = true; }
     void clearDeadFlags() { dead_ = false; leaked_ = false; }
 
-    float slowPercent() const { return slowPercent_; }
+    float slowPercent() const {
+        const float combined =
+            1.0f - (1.0f - slowPercent_) * (1.0f - postSlowPercent_);
+        return std::min(0.85f, combined);
+    }
     float slowTimer() const { return slowTimer_; }
+    float postStunSlowPercent() const { return postSlowPercent_; }
+    float postStunSlowTimer() const { return postSlowTimer_; }
     float stunTimer() const { return stunTimer_; }
     float flash() const { return flash_; }
     float purgeFlash() const { return purgeFlash_; }
@@ -116,6 +123,9 @@ public:
 
     void applySlow(float percent, float duration);
     void applyStun(float duration);
+    // 翻译塔：眩晕结束后才生效的独立减速。与 applySlow 使用不同槽位，
+    // 因此可以和英语塔的减速同时存在、组合叠加。
+    void applyPostStunSlow(float percent, float duration);
     void cleanse();
     void tickStatus(float dt);
     void tickVisual(float dt);
@@ -124,10 +134,13 @@ public:
         if (stunTimer_ > 0.0f || sleepTimer_ > 0.0f || spawnTimer_ > 0.0f) {
             return 0.0f;
         }
-        return speed_ * (1.0f - slowPercent_);
+        return speed_ * (1.0f - slowPercent());
     }
 
-    bool hasDebuff() const { return slowTimer_ > 0.0f || stunTimer_ > 0.0f; }
+    bool hasDebuff() const {
+        return slowTimer_ > 0.0f || postSlowTimer_ > 0.0f ||
+               pendingPostSlowDelay_ > 0.0f || stunTimer_ > 0.0f;
+    }
 
     int leakDamage() const {
         return stats().leakDamage + (enraged_ ? 6 : 0);
@@ -155,6 +168,11 @@ private:
 
     float slowPercent_ = 0.0f;
     float slowTimer_ = 0.0f;
+    float postSlowPercent_ = 0.0f;
+    float postSlowTimer_ = 0.0f;
+    float pendingPostSlowPercent_ = 0.0f;
+    float pendingPostSlowDuration_ = 0.0f;
+    float pendingPostSlowDelay_ = 0.0f;
     float stunTimer_ = 0.0f;
     float flash_ = 0.0f;
     float purgeFlash_ = 0.0f;

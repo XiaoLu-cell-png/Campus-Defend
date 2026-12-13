@@ -393,6 +393,11 @@ void Game::applyAction(UiAction action) {
             state_.speedLevel = (state_.speedLevel % 3) + 1;
             state_.toast(L"游戏速度 ×" + std::to_wstring(state_.speedLevel), 1.4f);
             break;
+        case UiAction::UpgradeSelected:
+            if (state_.selectedCell.valid()) {
+                towers_.upgrade(map_, state_.selectedCell, state_, effects_);
+            }
+            break;
         case UiAction::SellSelected:
             if (state_.selectedCell.valid()) {
                 towers_.sell(map_, state_.selectedCell, state_, effects_);

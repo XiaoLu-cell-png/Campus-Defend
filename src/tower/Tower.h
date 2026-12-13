@@ -26,12 +26,28 @@ public:
     const Cell& cell() const { return cell_; }
     void setCell(const Cell& cell) { cell_ = cell; }
 
-    const TowerStats& stats() const { return towerStats(kind_); }
+    const TowerStats& stats() const { return stats_; }
     std::wstring name() const { return towerName(kind_); }
     std::wstring glyph() const { return towerGlyph(kind_); }
     std::uint32_t color() const { return towerColor(kind_); }
 
     bool isMerged() const { return isMergedTower(kind_); }
+    int level() const { return level_; }
+    static constexpr int kMaxLevel = 4;
+    bool canUpgrade() const { return isMerged() && level_ < kMaxLevel; }
+    int upgradeCost() const {
+        if (!canUpgrade()) return 0;
+        return stats_.upgradeCosts[level_ - 1];
+    }
+    bool upgrade();
+    void addInvestment(int amount) { invested_ += amount; }
+    int invested() const { return invested_; }
+
+    int programTargetId() const { return programTargetId_; }
+    int programStacksFor(int targetId) const {
+        return targetId == programTargetId_ ? programStacks_ : 0;
+    }
+    void noteProgramAttack(int targetId);
     bool isAura() const { return stats().aura; }
     bool isGlobalAura() const { return stats().globalAura; }
     bool isDefenseAura() const { return stats().defenseAura > 0.0f; }
@@ -74,7 +90,7 @@ public:
     void onMergeBirth();
 
     int sellValue() const {
-        return isMerged() ? mergedSellValue(kind_) : towerCost(kind_);
+        return isMerged() ? invested_ : towerCost(kind_);
     }
 
 private:
@@ -82,6 +98,10 @@ private:
     TowerKind kind_ = TowerKind::Math;
     Cell cell_{};
     int level_ = 1;
+    TowerStats stats_{};
+    int invested_ = 0;
+    int programTargetId_ = -1;
+    int programStacks_ = 0;
 
     float cooldown_ = 0.0f;
     float attackAnim_ = 0.0f;

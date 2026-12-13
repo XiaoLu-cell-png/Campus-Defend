@@ -9,12 +9,45 @@ namespace cwd {
 
 Tower::Tower(int id, TowerKind kind, const Cell& cell)
     : id_(id), kind_(kind), cell_(cell) {
-    const auto& s = stats();
-    maxHp_ = std::max(1, s.maxHp);
+    stats_ = towerStats(kind_);
+    invested_ = isMerged() ? mergedSellValue(kind_) : stats_.cost;
+    maxHp_ = std::max(1, stats_.maxHp);
     hp_ = maxHp_;
     // 错开首发时间，避免一排塔同一帧同时开火，视觉上像在“排队”。
     cooldown_ = 0.08f + 0.09f * static_cast<float>((cell.r * 3 + cell.c) % 4);
     spawnAnim_ = 0.0f;
+}
+
+bool Tower::upgrade() {
+    if (!canUpgrade()) return false;
+
+    ++level_;
+    stats_ = upgradedTowerStats(kind_, level_ - 1);
+
+    const int newMaxHp = std::max(1, stats_.maxHp);
+    const int delta = newMaxHp - maxHp_;
+    maxHp_ = newMaxHp;
+    if (delta > 0) {
+        hp_ = std::min(maxHp_, hp_ + delta);
+    } else {
+        hp_ = std::min(hp_, maxHp_);
+    }
+
+    // 升级后立即可以打出下一发；程序塔的连击层数重置。
+    cooldown_ = 0.0f;
+    programTargetId_ = -1;
+    programStacks_ = 0;
+    onMergeBirth();
+    return true;
+}
+
+void Tower::noteProgramAttack(int targetId) {
+    if (targetId == programTargetId_) {
+        programStacks_ = std::min(5, programStacks_ + 1);
+    } else {
+        programTargetId_ = targetId;
+        programStacks_ = 1;
+    }
 }
 
 void Tower::takeDamage(int amount) {

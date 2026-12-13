@@ -32,10 +32,16 @@ struct Projectile {
     Vec2 targetPos{};
     float speed = 480.0f;
     float damage = 0.0f;
+    // >0 时按目标最大生命值结算（题库/真题），忽略 damage。
+    float percentMaxHp = 0.0f;
+    float splashDamageRatio = 0.5f;
     float splashPx = 0.0f;
     float slowPercent = 0.0f;
     float slowDuration = 0.0f;
     float stunDuration = 0.0f;
+    // 翻译塔升级后的“眩晕结束再减速”，单独结算，可与英语塔减速叠加。
+    float postStunSlowPercent = 0.0f;
+    float postStunSlowDuration = 0.0f;
     float slowWaveCells = 0.0f;   // 减速光波半径（格），0=单体
     float stunWaveCells = 0.0f;   // 眩晕光波半径（格），0=单体
     bool critical = false;
@@ -61,6 +67,7 @@ public:
     bool place(Map& map, const Cell& cell, TowerKind kind, GameState& state,
                Effects& effects);
     bool sell(Map& map, const Cell& cell, GameState& state, Effects& effects);
+    bool upgrade(Map& map, const Cell& cell, GameState& state, Effects& effects);
 
     // ---- 合体 ---------------------------------------------------------------
     bool canMerge(const Cell& a, const Cell& b) const;
@@ -104,6 +111,11 @@ private:
     float auraMultiplierFor(const Tower& tower, const Map& map) const;
     float defenseMultiplierFor(const Tower& tower, const Map& map) const;
     int bestTarget(const Tower& tower, const MonsterManager& monsters) const;
+    int nearestTarget(const Tower& tower, const MonsterManager& monsters,
+                      int excludeId = -1) const;
+    std::vector<int> nearestTargets(const Tower& tower,
+                                    const MonsterManager& monsters,
+                                    int maxCount) const;
 
     int nextId_ = 1;
     float inspirationAccum_ = 0.0f;

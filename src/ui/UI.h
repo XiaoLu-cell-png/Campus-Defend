@@ -26,6 +26,7 @@ enum class UiAction {
     ToggleHelp,
     SkipPrep,
     ToggleSpeed,
+    UpgradeSelected,
     SellSelected
 };
 

@@ -205,10 +205,39 @@ void Monster::applyStun(float duration) {
     stunTimer_ = std::max(stunTimer_, actual);
 }
 
+void Monster::applyPostStunSlow(float percent, float duration) {
+    if (!alive() || duration <= 0.0f) return;
+    percent *= (1.0f - stats().slowResist);
+    if (percent <= 0.001f) return;
+    percent = std::min(0.85f, percent);
+
+    // 还在眩晕：先记下，等眩晕结束再挂到独立的后减速槽位。
+    if (stunTimer_ > 0.001f) {
+        if (percent >= pendingPostSlowPercent_ - 0.001f) {
+            pendingPostSlowPercent_ = percent;
+            pendingPostSlowDuration_ = std::max(pendingPostSlowDuration_,
+                                                duration);
+        } else {
+            pendingPostSlowDuration_ = std::max(pendingPostSlowDuration_,
+                                                duration * 0.55f);
+        }
+        pendingPostSlowDelay_ = std::max(pendingPostSlowDelay_, stunTimer_);
+        return;
+    }
+
+    postSlowPercent_ = std::max(postSlowPercent_, percent);
+    postSlowTimer_ = std::max(postSlowTimer_, duration);
+}
+
 void Monster::cleanse() {
     if (!alive()) return;
     slowPercent_ = 0.0f;
     slowTimer_ = 0.0f;
+    postSlowPercent_ = 0.0f;
+    postSlowTimer_ = 0.0f;
+    pendingPostSlowPercent_ = 0.0f;
+    pendingPostSlowDuration_ = 0.0f;
+    pendingPostSlowDelay_ = 0.0f;
     stunTimer_ = 0.0f;
     purgeFlash_ = 0.65f;
 }
@@ -219,6 +248,25 @@ void Monster::tickStatus(float dt) {
         if (slowTimer_ <= 0.0f) {
             slowTimer_ = 0.0f;
             slowPercent_ = 0.0f;
+        }
+    }
+    if (pendingPostSlowDelay_ > 0.0f) {
+        pendingPostSlowDelay_ -= dt;
+        if (pendingPostSlowDelay_ <= 0.0f) {
+            pendingPostSlowDelay_ = 0.0f;
+            postSlowPercent_ =
+                std::max(postSlowPercent_, pendingPostSlowPercent_);
+            postSlowTimer_ =
+                std::max(postSlowTimer_, pendingPostSlowDuration_);
+            pendingPostSlowPercent_ = 0.0f;
+            pendingPostSlowDuration_ = 0.0f;
+        }
+    }
+    if (postSlowTimer_ > 0.0f) {
+        postSlowTimer_ -= dt;
+        if (postSlowTimer_ <= 0.0f) {
+            postSlowTimer_ = 0.0f;
+            postSlowPercent_ = 0.0f;
         }
     }
     if (stunTimer_ > 0.0f) {

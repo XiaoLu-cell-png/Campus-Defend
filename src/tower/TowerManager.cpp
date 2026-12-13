@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <cmath>
 #include <string>
+#include <utility>
 
 namespace cwd {
 namespace {
@@ -125,11 +126,49 @@ bool TowerManager::sell(Map& map, const Cell& cell, GameState& state,
     return true;
 }
 
+bool TowerManager::upgrade(Map& map, const Cell& cell, GameState& state,
+                           Effects& effects) {
+    Tower* tower = find(cell);
+    if (!tower) return false;
+    if (!tower->isMerged()) {
+        state.toast(L"只有合体塔可以升级");
+        return false;
+    }
+    if (!tower->canUpgrade()) {
+        state.toast(L"这座塔已经满级");
+        return false;
+    }
+
+    const int cost = tower->upgradeCost();
+    if (state.points < cost) {
+        state.toast(L"灵感不足：升级需要 " + std::to_wstring(cost) +
+                    L"，当前 " + std::to_wstring(state.points));
+        return false;
+    }
+
+    state.points -= cost;
+    tower->addInvestment(cost);
+    const int newLevel = tower->level() + 1;
+    tower->upgrade();
+    const Vec2 pos = tower->center(map);
+
+    effects.ring(pos, 8.0f, config::kCell * 0.95f,
+                 withAlpha(theme::kGold, 0.9f), 0.55f, 2.6f);
+    effects.burst(pos, theme::kGold, 14, 95.0f);
+    effects.floatingText({pos.x, pos.y - 30.0f},
+                         L"Lv." + std::to_wstring(newLevel) + L" 升级",
+                         theme::kGoldDeep, 13.0f, 26.0f);
+    state.toast(tower->name() + L" 升到 Lv." + std::to_wstring(newLevel));
+    sound::merge();
+    return true;
+}
+
 bool TowerManager::canMerge(const Cell& a, const Cell& b) const {
     if (!a.valid() || !b.valid() || !adjacent(a, b)) return false;
     const Tower* first = find(a);
     const Tower* second = find(b);
     if (!first || !second || !first->alive() || !second->alive()) return false;
+    if (first->level() > 1 || second->level() > 1) return false;
     TowerKind result = TowerKind::None;
     return findMerge(first->kind(), second->kind(), result);
 }
@@ -146,6 +185,10 @@ bool TowerManager::tryMerge(Map& map, const Cell& a, const Cell& b,
     Tower* second = find(b);
     if (!first || !second) {
         state.toast(L"请在两个相邻的塔之间合体");
+        return false;
+    }
+    if (first->level() > 1 || second->level() > 1) {
+        state.toast(L"已升级的塔不能参与合体，升级投入会损失");
         return false;
     }
 
@@ -248,19 +291,67 @@ int TowerManager::bestTarget(const Tower& tower,
     return target ? target->id() : -1;
 }
 
+int TowerManager::nearestTarget(const Tower& tower,
+                                const MonsterManager& monsters,
+                                int excludeId) const {
+    const float range = tower.stats().rangeCells * config::kCell;
+    const Vec2 center{
+        config::kMapX + (tower.cell().c + 0.5f) * config::kCell,
+        config::kMapY + (tower.cell().r + 0.5f) * config::kCell};
+
+    int bestId = -1;
+    float bestDistance = 1.0e30f;
+    for (const auto& monster : monsters.monsters()) {
+        if (!monster.alive() || monster.id() == excludeId) continue;
+        const float d = distance(center, monster.position());
+        if (d > range || d >= bestDistance) continue;
+        bestDistance = d;
+        bestId = monster.id();
+    }
+    return bestId;
+}
+
+std::vector<int> TowerManager::nearestTargets(const Tower& tower,
+                                              const MonsterManager& monsters,
+                                              int maxCount) const {
+    const float range = tower.stats().rangeCells * config::kCell;
+    const Vec2 center{
+        config::kMapX + (tower.cell().c + 0.5f) * config::kCell,
+        config::kMapY + (tower.cell().r + 0.5f) * config::kCell};
+
+    std::vector<std::pair<float, int>> candidates;
+    for (const auto& monster : monsters.monsters()) {
+        if (!monster.alive()) continue;
+        const float d = distance(center, monster.position());
+        if (d <= range) candidates.push_back({d, monster.id()});
+    }
+    std::sort(candidates.begin(), candidates.end(),
+              [](const auto& a, const auto& b) { return a.first < b.first; });
+
+    std::vector<int> result;
+    result.reserve(std::min<int>(maxCount, static_cast<int>(candidates.size())));
+    for (int i = 0; i < maxCount && i < static_cast<int>(candidates.size()); ++i) {
+        result.push_back(candidates[i].second);
+    }
+    return result;
+}
+
 void TowerManager::fire(Tower& tower, MonsterManager& monsters, const Map& map,
                         GameState& state, Effects& effects) {
     const auto& s = tower.stats();
     if (s.aura) return;
     // 功能塔（翻译=纯控制）也能发射弹道，只是伤害为 0；
     // 体/体测这种纯肉盾没有任何弹道效果，则不发射。
-    const bool hasEffect = s.damage > 0.0f || s.slowPercent > 0.0f ||
-                           s.stunDuration > 0.0f || s.splashCells > 0.0f;
+    const bool hasEffect = s.damage > 0.0f || s.percentMaxHp > 0.0f ||
+                           s.slowPercent > 0.0f || s.stunDuration > 0.0f ||
+                           s.splashCells > 0.0f;
     if (!hasEffect) return;
 
-    // 瞄准镜集火：优先打玩家标记的怪，命中范围之内才转火。
     int targetId = -1;
-    if (state.focusTargetId >= 0) {
+    // 题库 / 真题：全图自动索敌，永远打离塔最近的怪，不受集火标记影响。
+    if (s.globalRange) {
+        targetId = nearestTarget(tower, monsters);
+    } else if (state.focusTargetId >= 0) {
         const Monster* focused = monsters.find(state.focusTargetId);
         if (focused && focused->alive()) {
             const float range = s.rangeCells * config::kCell;
@@ -269,7 +360,7 @@ void TowerManager::fire(Tower& tower, MonsterManager& monsters, const Map& map,
             }
         }
     }
-    if (targetId < 0) {
+    if (targetId < 0 && !s.globalRange) {
         targetId = bestTarget(tower, monsters);
     }
     if (targetId < 0) return;
@@ -285,32 +376,73 @@ void TowerManager::fire(Tower& tower, MonsterManager& monsters, const Map& map,
     }
 
     const float aura = auraMultiplierFor(tower, map);
-    const float bonus = towerBonus(tower.kind(), target->kind());
     const float stageBonus = map.towerDamageBonus(tower.cell());  // 舞台 buff 格
-    const float damage = s.damage * aura * bonus * stageBonus;
 
-    Projectile p;
-    p.kind = tower.kind();
-    p.targetId = targetId;
-    p.pos = tower.center(map);
-    p.prev = p.pos;
-    p.targetPos = target->position();
-    p.speed = projectileSpeed(tower.kind());
-    p.damage = damage;
-    p.splashPx = s.splashCells * config::kCell;
-    p.slowPercent = s.slowPercent;
-    p.slowDuration = s.slowDuration;
-    p.stunDuration = s.stunDuration;
-    p.slowWaveCells = s.slowWaveCells;
-    p.stunWaveCells = s.stunWaveCells;
-    p.critical = bonus > 1.05f;
-    p.maxLife = 2.4f;
-    projectiles_.push_back(p);
+    auto spawnProjectile = [&](int id, const Monster& victim, float damage) {
+        Projectile p;
+        p.kind = tower.kind();
+        p.targetId = id;
+        p.pos = tower.center(map);
+        p.prev = p.pos;
+        p.targetPos = victim.position();
+        p.speed = s.globalRange ? 900.0f : projectileSpeed(tower.kind());
+        p.damage = damage;
+        p.percentMaxHp = s.percentMaxHp;
+        p.splashDamageRatio = s.splashDamageRatio;
+        p.splashPx = s.splashCells * config::kCell;
+        p.slowPercent = s.slowPercent;
+        p.slowDuration = s.slowDuration;
+        p.stunDuration = s.stunDuration;
+        p.postStunSlowPercent = s.postStunSlowPercent;
+        p.postStunSlowDuration = s.postStunSlowDuration;
+        p.slowWaveCells = s.slowWaveCells;
+        p.stunWaveCells = s.stunWaveCells;
+        p.critical = towerBonus(tower.kind(), victim.kind()) > 1.05f;
+        p.maxLife = s.globalRange ? 6.0f : 2.4f;
+        projectiles_.push_back(p);
+    };
+
+    auto damageAgainst = [&](const Monster& victim, float baseDamage) {
+        const float bonus = towerBonus(tower.kind(), victim.kind());
+        return baseDamage * aura * bonus * stageBonus;
+    };
+
+    if (tower.kind() == TowerKind::Program) {
+        const int stacks = tower.programStacksFor(targetId);
+        const float primaryDamage = damageAgainst(
+            *target, s.damage + 10.0f * static_cast<float>(stacks));
+
+        // 先收集候选目标；但真正的“发数”固定为 programShots。
+        // 目标不足时循环回主目标，保证单怪也能打出完整三连发/四连发/五连发/六连发。
+        std::vector<int> targets;
+        targets.push_back(targetId);
+        for (int id : nearestTargets(tower, monsters, s.programShots)) {
+            if (std::find(targets.begin(), targets.end(), id) != targets.end()) {
+                continue;
+            }
+            targets.push_back(id);
+        }
+
+        for (int shot = 0; shot < s.programShots; ++shot) {
+            const int victimId = targets[static_cast<std::size_t>(shot) %
+                                         targets.size()];
+            const Monster* victim = monsters.find(victimId);
+            if (!victim || !victim->alive()) continue;
+            const float damage =
+                shot == 0 ? primaryDamage : damageAgainst(*victim, s.damage);
+            spawnProjectile(victim->id(), *victim, damage);
+        }
+        tower.noteProgramAttack(targetId);
+    } else {
+        const float damage = damageAgainst(*target, s.damage);
+        spawnProjectile(targetId, *target, damage);
+    }
 
     // 塔口的细小后坐力粒子
-    const Vec2 dir = (target->position() - p.pos).normalized();
-    effects.beam(p.pos + dir * 8.0f, p.pos + dir * 16.0f,
-                withAlpha(towerColor(tower.kind()), 0.55f), 1.5f, 0.05f);
+    const Vec2 dir = (target->position() - tower.center(map)).normalized();
+    const Vec2 muzzle = tower.center(map);
+    effects.beam(muzzle + dir * 8.0f, muzzle + dir * 16.0f,
+                 withAlpha(towerColor(tower.kind()), 0.55f), 1.5f, 0.05f);
 }
 
 void TowerManager::fireBeam(Tower& tower, int primaryId,
@@ -326,11 +458,14 @@ void TowerManager::fireBeam(Tower& tower, int primaryId,
     std::vector<int> hitIds;
 
     const Monster* current = primary;
-    for (int link = 0; link < 3 && current; ++link) {
+    const int targetCount = std::clamp(s.penetrationTargets, 1, 4);
+    for (int link = 0; link < targetCount && current; ++link) {
         const bool first = (link == 0);
         const float bonus = towerBonus(tower.kind(), current->kind());
-        const float falloff = first ? 1.0f
-                                   : static_cast<float>(std::pow(0.68f, link));
+        const float falloff = (link >= 0 && link < 4)
+                                  ? s.penetrationRatios[link]
+                                  : 0.0f;
+        if (falloff <= 0.0f) break;
         const float damage = s.damage * aura * bonus * falloff *
                              map.towerDamageBonus(tower.cell());
         const bool critical = bonus > 1.05f;
@@ -419,7 +554,16 @@ void TowerManager::updateUtility(float dt, Map& map, MonsterManager& monsters,
                     if (other.get() == tower.get()) continue;
                     if (other->hp() >= other->maxHp()) continue;
                     if (distance(pos, other->center(map)) <= radius) {
-                        other->heal(static_cast<int>(std::lround(s.healPerSecond)));
+                        float healAmount = s.healPerSecond;
+                        const int upgradeCount = tower->level() - 1;
+                        if (s.healMaxHpRatioPerLevel > 0.0f &&
+                            upgradeCount > 0) {
+                            healAmount +=
+                                static_cast<float>(other->maxHp()) *
+                                s.healMaxHpRatioPerLevel *
+                                static_cast<float>(upgradeCount);
+                        }
+                        other->heal(static_cast<int>(std::lround(healAmount)));
                     }
                 }
             }
@@ -482,9 +626,29 @@ void TowerManager::updateProjectiles(float dt, MonsterManager& monsters,
             p.pos = dist <= step ? p.targetPos : p.pos;
             p.active = false;
 
-            // 直伤优先给目标；范围伤害由 damageArea 一并处理。
-            // 纯控制塔（翻译）伤害为 0，跳过伤害结算，只上减速/眩晕。
-            if (p.damage > 0.0f) {
+            // 题库 / 真题：按目标最大生命值结算；主目标全额，溅射按比例。
+            if (p.percentMaxHp > 0.0f) {
+                const float radius = std::max(0.0f, p.splashPx);
+                for (const auto& monster : monsters.monsters()) {
+                    if (!monster.alive()) continue;
+                    const bool primary = monster.id() == p.targetId;
+                    if (!primary && radius <= 0.0f) continue;
+                    if (!primary &&
+                        distance(p.pos, monster.position()) > radius) {
+                        continue;
+                    }
+                    const float amount =
+                        static_cast<float>(monster.maxHp()) * p.percentMaxHp *
+                        (primary ? 1.0f : p.splashDamageRatio);
+                    monsters.damage(monster.id(), amount, p.kind, false,
+                                    effects, state);
+                }
+                if (radius > 0.0f) {
+                    effects.ring(p.pos, radius * 0.25f, radius,
+                                 withAlpha(towerColor(p.kind), 0.5f), 0.5f,
+                                 2.2f);
+                }
+            } else if (p.damage > 0.0f) {
                 monsters.damageArea(p.pos, p.splashPx, p.damage, p.kind,
                                     p.targetId, p.critical, effects, state);
             }
@@ -510,6 +674,20 @@ void TowerManager::updateProjectiles(float dt, MonsterManager& monsters,
                                  withAlpha(theme::kGold, 0.55f), 0.55f, 2.2f);
                 } else {
                     monsters.applyStun(p.targetId, p.stunDuration);
+                }
+            }
+            if (p.postStunSlowPercent > 0.0f) {
+                const float wave = p.stunWaveCells * config::kCell;
+                if (wave > 0.0f) {
+                    monsters.postStunSlowArea(p.pos, wave,
+                                              p.postStunSlowPercent,
+                                              p.postStunSlowDuration);
+                    effects.ring(p.pos, wave * 0.35f, wave,
+                                 withAlpha(theme::kPurple, 0.55f), 0.7f, 2.4f);
+                } else {
+                    monsters.applyPostStunSlow(p.targetId,
+                                               p.postStunSlowPercent,
+                                               p.postStunSlowDuration);
                 }
             }
 

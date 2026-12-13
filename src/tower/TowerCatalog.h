@@ -47,6 +47,30 @@ struct TowerStats {
     float rangeCells = 0.0f;
     float splashCells = 0.0f;
 
+    // 题库/真题：按“目标最大生命值”结算，不再使用固定 damage。
+    // percentMaxHp = 0 表示普通固定伤害塔。
+    float percentMaxHp = 0.0f;
+    float splashDamageRatio = 0.5f;
+    bool globalRange = false;
+
+    // 算法：基础只打 1 个目标；升级后增加穿透目标数。
+    // penetrationRatios[i] 是第 i 个目标的伤害比例（下标 0 为主目标）。
+    int penetrationTargets = 1;
+    float penetrationRatios[4] = {1.0f, 0.0f, 0.0f, 0.0f};
+
+    // 程序：单次齐射的子弹数（1 表示单发）。
+    int programShots = 1;
+
+    // 综测：每升 1 级，额外按目标最大生命值的 3.3% 回血。
+    float healMaxHpRatioPerLevel = 0.0f;
+
+    // 翻译：升级后新增的“眩晕结束后减速”。与普通减速分开计算，可和英语塔叠加。
+    float postStunSlowPercent = 0.0f;
+    float postStunSlowDuration = 0.0f;
+
+    // 合成塔升级费用：Lv.1→2、2→3、3→4。
+    int upgradeCosts[3] = {50, 100, 200};
+
     float slowPercent = 0.0f;   // 0.4 = 速度降低 40%
     float slowDuration = 0.0f;
     float stunDuration = 0.0f;
@@ -86,6 +110,10 @@ struct MergeRecipe {
 
 // 所有塔的静态资料
 const TowerStats& towerStats(TowerKind kind);
+
+// 合成塔在指定升级次数（0..3）下的实例数值。
+// 0 = 刚合体，1/2/3 = 已升级次数。
+TowerStats upgradedTowerStats(TowerKind kind, int upgradeCount);
 
 // UI 用：六张基础塔卡，顺序固定
 const std::vector<TowerKind>& baseTowerKinds();

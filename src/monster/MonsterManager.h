@@ -64,6 +64,9 @@ public:
                        float duration);
     void applyStun(int id, float duration);
     void stunArea(const Vec2& center, float radius, float duration);
+    void applyPostStunSlow(int id, float percent, float duration);
+    void postStunSlowArea(const Vec2& center, float radius, float percent,
+                          float duration);
 
 private:
     void updateMovement(float dt, Map& map, GameState& state, Effects& effects);
