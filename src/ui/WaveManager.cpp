@@ -134,7 +134,9 @@ void WaveManager::buildPlans() {
 }
 
 void WaveManager::reset(GameState& state) {
-    if (waves_.empty()) buildPlans();
+    // 直接进入无尽模式：从第 1 天第 1 波开始，动态生成后续波次。
+    waves_.clear();
+    waves_.push_back(makeEndlessWave(1));
     waveIndex_ = 0;
     groupIndex_ = 0;
     spawnInGroup_ = 0;
@@ -145,7 +147,7 @@ void WaveManager::reset(GameState& state) {
     stateInPrep_ = true;
     active_ = false;
     finished_ = false;
-    endless_ = false;
+    endless_ = true;
 
     state.totalWaves = totalWaves();
     state.waveNo = 1;
@@ -155,8 +157,9 @@ void WaveManager::reset(GameState& state) {
     state.inPrep = true;
     state.prepTimer = prepTimer_;
     state.allWavesCleared = false;
-    state.showBanner(L"第 1 波 · 准备阶段", 2.4f);
-    state.toast(L"点击右侧塔卡，再点地图草地建塔", 3.0f);
+    state.endless = true;
+    state.showBanner(L"第 1 天 · 第 1 波 · 准备", 2.4f);
+    state.toast(L"无尽模式：一天 10 波，撑得越久分数越高", 3.0f);
 }
 
 void WaveManager::update(float dt, GameState& state, MonsterManager& monsters,
@@ -225,6 +228,11 @@ void WaveManager::update(float dt, GameState& state, MonsterManager& monsters,
         if (endless_) {
             // 无尽模式：动态生成下一波，怪物血量/移速随波次持续上升。
             waves_.push_back(makeEndlessWave(waveIndex_ + 1));
+            // 论文查重：接受了挑战则下一波怪物总数翻倍。
+            if (state.nextWaveDoubled == 1) {
+                for (auto& g : waves_.back().groups) g.count *= 2;
+                state.nextWaveDoubled = 2;
+            }
             state.totalWaves = totalWaves();
         }
         beginPreparation(state, config::kBetweenPrep);
@@ -250,11 +258,11 @@ void WaveManager::beginPreparation(GameState& state, float seconds) {
     state.remain = quota_;
     state.inPrep = true;
     state.prepTimer = prepTimer_;
-    state.showBanner(endless_
-                         ? L"无尽 · 第 " + std::to_wstring(waveIndex_ + 1) +
-                               L" 波 · 准备"
-                         : L"第 " + std::to_wstring(waveIndex_ + 1) +
-                               L" 波 · 准备",
+    const int prepWave = waveIndex_ + 1;
+    const int prepDay = (prepWave - 1) / config::kWavesPerDay + 1;
+    const int prepWid = (prepWave - 1) % config::kWavesPerDay + 1;
+    state.showBanner(L"第 " + std::to_wstring(prepDay) + L" 天 · 第 " +
+                         std::to_wstring(prepWid) + L" 波 · 准备",
                      2.2f);
 
     // 封路提示：本波只开部分路线时，提醒玩家哪条路不通。
@@ -289,11 +297,7 @@ void WaveManager::beginWave(GameState& state, MonsterManager& monsters,
     state.remain = quota_;
 
     const WavePlan& plan = waves_[waveIndex_];
-    state.showBanner(endless_
-                         ? plan.title
-                         : L"第 " + std::to_wstring(waveIndex_ + 1) + L" 波 · " +
-                               plan.title,
-                     2.8f);
+    state.showBanner(plan.title, 2.8f);
     state.toast(plan.hint, 3.6f);
 
     // 在每个实际使用的入口都打一个开波提示环。
@@ -374,6 +378,19 @@ int WaveManager::usedRouteMask() const {
     return mask == 0 ? ((1 << config::kRouteCount) - 1) : mask;
 }
 
+void WaveManager::blockRoute(int route, GameState& state) {
+    if (waveIndex_ < 0 || waveIndex_ >= static_cast<int>(waves_.size())) return;
+    auto& groups = waves_[waveIndex_].groups;
+    groups.erase(std::remove_if(groups.begin(), groups.end(),
+                                [route](const SpawnGroup& g) {
+                                    return g.route == route;
+                                }),
+                 groups.end());
+    quota_ = planQuota(waves_[waveIndex_]);
+    state.quota = quota_;
+    state.remain = quota_;
+}
+
 bool WaveManager::skipPreparation(GameState& state, MonsterManager& monsters,
                                   Effects& effects, const Map& map) {
     if (!stateInPrep_ || finished_) return false;
@@ -405,15 +422,18 @@ void WaveManager::startEndless(GameState& state) {
 
 WaveManager::WavePlan WaveManager::makeEndlessWave(int waveNumber) const {
     WavePlan plan;
+    const int day = (waveNumber - 1) / config::kWavesPerDay + 1;
+    const int waveInDay = (waveNumber - 1) % config::kWavesPerDay + 1;
+    plan.title = L"第 " + std::to_wstring(day) + L" 天 · 第 " +
+                 std::to_wstring(waveInDay) + L" 波";
+    plan.hint = L"撑得越久分数越高，当心随机事件";
 
-    // 第 20 波起进入 Boss Rush：全是大 BOSS + 逐渐增多的小 BOSS，不再刷普通怪。
+    // 第 20 波起进入 Boss Rush：全是大 BOSS + 逐渐增多的小 BOSS。
     if (waveNumber >= 20) {
         const int e = waveNumber - 20;
-        const int bossPerRoute = 1 + e / 5;   // 大 BOSS 每 5 波 +1
-        const int miniPerRoute = 1 + e / 2;   // 小 BOSS 每 2 波 +1（逐渐增多）
-
-        plan.title = L"无尽 · 第 " + std::to_wstring(waveNumber) + L" 波 · BOSS 车轮战";
-        plan.hint = L"全是大 BOSS 与逐渐增多的小 BOSS，撑得越久分数越高";
+        const int bossPerRoute = 1 + e / 5;
+        const int miniPerRoute = 1 + e / 2;
+        plan.title += L" · BOSS 车轮战";
 
         const MonsterKind kinds[3] = {MonsterKind::Sleepy,
                                       MonsterKind::Procrastinator,
@@ -431,29 +451,26 @@ WaveManager::WavePlan WaveManager::makeEndlessWave(int waveNumber) const {
         return plan;
     }
 
-    // 第 9~19 波：混合升级波。
-    plan.title = L"无尽 · 第 " + std::to_wstring(waveNumber) + L" 波";
-    plan.hint = L"难度持续上升，撑得越久分数越高";
-
-    const int e = std::max(0, waveNumber - 9); // 无尽推进数
-    const bool boss = (e % 2 == 0);            // 每两波一只 BOSS
-    const int extra = std::min(e, 12);         // 额外杂兵，封顶防爆上限
+    // 第 1~19 波：混合升级波，难度随波次平滑上升。
+    const int e = std::max(0, waveNumber - 1);
+    const bool boss = (e % 3 == 2);  // 第 3/6/9/... 波出大 BOSS
+    const int extra = std::min(e, 15);
     const float interval =
-        std::max(0.30f, 0.62f - 0.02f * static_cast<float>(e));
+        std::max(0.30f, 0.62f - 0.015f * static_cast<float>(e));
 
     // 主路（route 0）
-    plan.groups.push_back({MonsterKind::Procrastinator, 10 + extra, interval,
+    plan.groups.push_back({MonsterKind::Procrastinator, 8 + extra, interval,
                            1.0f, 1.0f, 0});
     plan.groups.push_back(
-        {MonsterKind::Sleepy, 6 + extra / 2, 1.30f, 1.0f, 1.0f, 0});
+        {MonsterKind::Sleepy, 4 + extra / 2, 1.30f, 1.0f, 1.0f, 0});
     plan.groups.push_back(
-        {MonsterKind::Forgetful, 6 + extra / 2, 1.20f, 1.0f, 1.0f, 0});
+        {MonsterKind::Forgetful, 4 + extra / 2, 1.20f, 1.0f, 1.0f, 0});
     if (boss) {
         plan.groups.push_back({MonsterKind::Boss, 1, 4.0f, 1.0f, 1.0f, 0});
     }
 
     // 小 BOSS：每隔几波在主路出一只，种类按 困/拖/忘 轮换。
-    if (e % 3 == 0) {
+    if (e % 3 == 1) {
         const MonsterKind kinds[3] = {MonsterKind::Sleepy,
                                       MonsterKind::Procrastinator,
                                       MonsterKind::Forgetful};
@@ -462,10 +479,10 @@ WaveManager::WavePlan WaveManager::makeEndlessWave(int waveNumber) const {
     }
 
     // 侧路（route 1）
-    plan.groups.push_back({MonsterKind::Procrastinator, 8 + extra, interval,
+    plan.groups.push_back({MonsterKind::Procrastinator, 6 + extra, interval,
                            1.0f, 1.0f, 1});
     plan.groups.push_back(
-        {MonsterKind::Forgetful, 6 + extra / 2, 1.20f, 1.0f, 1.0f, 1});
+        {MonsterKind::Forgetful, 4 + extra / 2, 1.20f, 1.0f, 1.0f, 1});
     if (boss) {
         plan.groups.push_back({MonsterKind::Boss, 1, 4.0f, 1.0f, 1.0f, 1});
     }

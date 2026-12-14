@@ -146,6 +146,31 @@ enum class ToolMode {
 };
 
 // -----------------------------------------------------------------------------
+// 随机事件类型（无尽模式每波开始概率触发）
+// -----------------------------------------------------------------------------
+enum class EventType {
+    None = 0,
+    Quiz,        // 突击测验：15s 怪移速 +30%，击杀金币翻倍
+    NetworkDown, // 宿舍断网：随机封锁一条路线 1 波
+    Substitute,  // 替考风波：刷 1-2 只双倍血量变异 BOSS，掉落高级塔
+    Cheat,       // 抄袭作弊：部分怪隐身，需减速/AOE 显形
+    Plagiarism,  // 论文查重：可选限时挑战，双倍怪量，限时清空 +10 血
+    Cleanup      // 大扫除：打乱所有塔的位置
+};
+
+inline const wchar_t* eventName(EventType type) {
+    switch (type) {
+        case EventType::Quiz:        return L"突击测验";
+        case EventType::NetworkDown: return L"宿舍断网";
+        case EventType::Substitute:  return L"替考风波";
+        case EventType::Cheat:       return L"抄袭作弊";
+        case EventType::Plagiarism:  return L"论文查重";
+        case EventType::Cleanup:     return L"大扫除";
+        default:                     return L"";
+    }
+}
+
+// -----------------------------------------------------------------------------
 // 塔类型：六种基础字 + 六种合体字
 // -----------------------------------------------------------------------------
 enum class TowerKind {

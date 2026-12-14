@@ -117,6 +117,7 @@ void UI::draw(Renderer& renderer, const GameState& state, const Map& map,
     drawPanel(renderer, state, map, towers, waves, mouse, time);
     drawStatusBar(renderer, state, waves, time);
     drawBanners(renderer, state, time);
+    drawEventHUD(renderer, state, time);
 
     if (state.phase == Phase::Paused) {
         drawPauseScreen(renderer, state, time);
@@ -225,29 +226,23 @@ void UI::drawTopBar(Renderer& renderer, const GameState& state,
                       1.0f);
     }
 
-    // 波次
-    renderer.text(L"波次 / WAVE", {660.0f, 27.0f, 140.0f, 13.0f}, 8.0f,
+    // 天数 · 波次（无尽模式一天 10 波）
+    renderer.text(L"天数 / DAY", {660.0f, 27.0f, 140.0f, 13.0f}, 8.0f,
                   theme::kInkFaint, TextAlign::Left, TextVAlign::Middle,
                   theme::kFontSans, false);
     const std::wstring waveText =
-        state.endless
-            ? L"无尽 · 第 " + std::to_wstring(state.waveNo) + L" 波"
-            : std::to_wstring(state.waveNo) + L" / " +
-                  std::to_wstring(state.totalWaves);
-    renderer.text(waveText, {660.0f, 39.0f, 190.0f, 26.0f}, 20.0f, theme::kInk,
+        L"第 " + std::to_wstring(state.day()) + L" 天 · 第 " +
+        std::to_wstring(state.waveInDay()) + L" 波";
+    renderer.text(waveText, {660.0f, 39.0f, 210.0f, 26.0f}, 19.0f, theme::kInk,
                   TextAlign::Left, TextVAlign::Middle, theme::kFontMono, true);
-    if (!state.endless) {
-        for (int i = 0; i < state.totalWaves; ++i) {
-            const bool cleared = i + 1 < state.waveNo;
-            const bool current = i + 1 == state.waveNo;
-            const std::uint32_t color =
-                cleared ? theme::kGreen : (current ? theme::kGold : theme::kLine);
-            renderer.fillRoundRect({660.0f + i * 25.0f, 75.0f, 19.0f, 4.0f},
-                                   2.0f, color);
-        }
-    } else {
-        renderer.fillRoundRect({660.0f, 75.0f, 130.0f, 4.0f}, 2.0f,
-                               theme::kGold);
+    // 当天进度：10 格
+    for (int i = 0; i < config::kWavesPerDay; ++i) {
+        const bool cleared = i + 1 < state.waveInDay();
+        const bool current = i + 1 == state.waveInDay();
+        const std::uint32_t color =
+            cleared ? theme::kGreen : (current ? theme::kGold : theme::kLine);
+        renderer.fillRoundRect({660.0f + i * 16.0f, 75.0f, 12.0f, 4.0f}, 2.0f,
+                               color);
     }
 
     // 剩余
@@ -745,53 +740,121 @@ void UI::drawBanners(Renderer& renderer, const GameState& state, float time) {
     (void)time;
 }
 
+void UI::drawEventHUD(Renderer& renderer, const GameState& state, float time) {
+    // 成就徽章（顶栏下方一排）
+    static const wchar_t* names[4] = {L"早八全勤", L"图书馆钉子户", L"顺利毕业",
+                                      L"延毕战神"};
+    for (int i = 0; i < 4; ++i) {
+        const RectF badge{720.0f + i * 82.0f, 89.0f, 74.0f, 16.0f};
+        const bool unlocked = state.achievement[i];
+        renderer.fillRoundRect(badge, 8.0f,
+                               unlocked ? theme::kGoldWash : theme::kCard);
+        renderer.strokeRoundRect(
+            badge, 8.0f,
+            withAlpha(unlocked ? theme::kGoldDeep : theme::kLineStrong, 0.8f),
+            1.0f);
+        renderer.text(names[i], badge, 7.5f,
+                      unlocked ? theme::kGoldDeep : theme::kInkFaint,
+                      TextAlign::Center, TextVAlign::Middle, theme::kFontSans,
+                      false);
+    }
+
+    // 当前事件 + 倒计时
+    if (state.eventType != EventType::None && state.eventTimer > 0.0f) {
+        const std::wstring label =
+            std::wstring(L"⏳ ") + eventName(state.eventType) + L"  " +
+            std::to_wstring(static_cast<int>(std::ceil(state.eventTimer))) +
+            L"s";
+        const RectF pill{config::kMapX + config::kMapW - 216.0f,
+                         config::kMapY - 22.0f, 216.0f, 20.0f};
+        renderer.fillRoundRect(pill, 10.0f, 0xE01A1C22);
+        renderer.strokeRoundRect(pill, 10.0f, withAlpha(theme::kRed, 0.7f), 1.0f);
+        renderer.text(label, pill, 9.0f, theme::kRed, TextAlign::Center,
+                      TextVAlign::Middle, theme::kFontSans, true);
+    }
+
+    // 论文查重选择弹窗
+    if (state.plagiarismOffer) {
+        renderer.fillRect({0.0f, 0.0f, kW, kH}, 0x6E000000);
+        const RectF card{430.0f, 270.0f, 580.0f, 250.0f};
+        renderer.shadow(card, 18.0f, 10.0f, 0x30000000, 4.0f);
+        renderer.fillRoundRect(card, 18.0f, theme::kCard);
+        renderer.strokeRoundRect(card, 18.0f, withAlpha(theme::kGold, 0.8f), 1.4f);
+        renderer.text(L"【论文查重】限时挑战",
+                      {card.x, card.y + 22.0f, card.w, 36.0f}, 24.0f,
+                      theme::kInk, TextAlign::Center, TextVAlign::Middle,
+                      theme::kFontSerif, true);
+        renderer.text(L"下一波怪物总数翻倍，需在 30 秒内清空",
+                      {card.x, card.y + 70.0f, card.w, 22.0f}, 11.0f,
+                      theme::kInkSoft, TextAlign::Center, TextVAlign::Middle,
+                      theme::kFontSans, false);
+        renderer.text(L"成功奖励：免死金牌（答卷耐久 +10）",
+                      {card.x, card.y + 96.0f, card.w, 22.0f}, 11.0f,
+                      theme::kGoldDeep, TextAlign::Center, TextVAlign::Middle,
+                      theme::kFontSans, true);
+        const RectF accept{card.x + 60.0f, card.y + 168.0f, 200.0f, 44.0f};
+        const RectF decline{card.right() - 260.0f, card.y + 168.0f, 200.0f,
+                            44.0f};
+        renderer.fillRoundRect(accept, 12.0f, theme::kGold);
+        renderer.text(L"接受（按 Y）", accept, 13.0f, 0xFFFFFDF7,
+                      TextAlign::Center, TextVAlign::Middle, theme::kFontSans,
+                      true);
+        renderer.fillRoundRect(decline, 12.0f, theme::kPaperDeep);
+        renderer.strokeRoundRect(decline, 12.0f,
+                                 withAlpha(theme::kLineStrong, 0.9f), 1.0f);
+        renderer.text(L"拒绝（按 N）", decline, 13.0f, theme::kInkSoft,
+                      TextAlign::Center, TextVAlign::Middle, theme::kFontSans,
+                      false);
+    }
+    (void)time;
+}
+
 // =============================================================================
 //  开始 / 结算 / 暂停 / 帮助
 // =============================================================================
 void UI::drawStartScreen(Renderer& renderer, const GameState& state,
                          float time) {
+    (void)state;
     renderer.fillRect({0.0f, 0.0f, kW, kH}, theme::kPaper);
 
-    // 背景网格，呼应 PPT 的方格纸
+    // 背景网格，呼应黑板上的粉笔格线
     for (int x = 0; x < 40; ++x) {
         renderer.line({x * 40.0f, 0.0f}, {x * 40.0f, kH},
-                      withAlpha(theme::kLine, 0.16f), 0.6f);
+                      withAlpha(theme::kLine, 0.14f), 0.6f);
     }
     for (int y = 0; y < 24; ++y) {
         renderer.line({0.0f, y * 40.0f}, {kW, y * 40.0f},
-                      withAlpha(theme::kLine, 0.16f), 0.6f);
+                      withAlpha(theme::kLine, 0.14f), 0.6f);
     }
 
-    renderer.text(L"C++ COURSE PROJECT · 2026",
-                  {82.0f, 78.0f, 620.0f, 22.0f}, 9.0f, theme::kGoldDeep,
+    renderer.text(L"C++ COURSE PROJECT · 无尽塔防",
+                  {82.0f, 70.0f, 620.0f, 22.0f}, 9.0f, theme::kGoldDeep,
                   TextAlign::Left, TextVAlign::Middle, theme::kFontSans, false);
-    renderer.line({84.0f, 104.0f}, {520.0f, 104.0f},
+    renderer.line({84.0f, 98.0f}, {520.0f, 98.0f},
                   withAlpha(theme::kGold, 0.55f), 1.4f);
 
-    renderer.text(L"校园文字防线", {80.0f, 136.0f, 760.0f, 86.0f}, 62.0f,
+    renderer.text(L"校园文字防线", {80.0f, 126.0f, 760.0f, 90.0f}, 66.0f,
                   theme::kInk, TextAlign::Left, TextVAlign::Middle,
                   theme::kFontSerif, true);
-    renderer.text(L"文字塔防 · 守住期末答卷",
-                  {84.0f, 226.0f, 640.0f, 36.0f}, 20.0f, theme::kInkSoft,
+    renderer.text(L"文字塔防 · 无尽模式",
+                  {84.0f, 224.0f, 640.0f, 32.0f}, 20.0f, theme::kInkSoft,
                   TextAlign::Left, TextVAlign::Middle, theme::kFontSerif,
                   false);
 
-    renderer.text(L"期末考试周，瞌睡怪、拖延怪、失忆怪、挂科怪", 
-                  {84.0f, 300.0f, 700.0f, 24.0f}, 12.5f, theme::kInkSoft,
+    renderer.text(L"期末考试周，瞌睡怪、拖延怪、失忆怪、挂科怪",
+                  {84.0f, 292.0f, 700.0f, 24.0f}, 12.5f, theme::kInkSoft,
                   TextAlign::Left, TextVAlign::Middle, theme::kFontSans, false);
     renderer.text(L"正沿着校园小路，冲向你的期末答卷。",
-                  {84.0f, 326.0f, 700.0f, 24.0f}, 12.5f, theme::kInkSoft,
+                  {84.0f, 318.0f, 700.0f, 24.0f}, 12.5f, theme::kInkSoft,
                   TextAlign::Left, TextVAlign::Middle, theme::kFontSans, false);
-    renderer.text(L"放置学科汉字塔，相邻合体，守住 " +
-                      std::to_wstring(state.totalWaves) + L" 波。",
-                  {84.0f, 352.0f, 700.0f, 24.0f}, 12.5f, theme::kInk,
+    renderer.text(L"放置学科汉字塔，相邻合体，一天 10 波，撑得越久越强。",
+                  {84.0f, 344.0f, 700.0f, 24.0f}, 12.5f, theme::kInk,
                   TextAlign::Left, TextVAlign::Middle, theme::kFontSans, true);
 
-    const std::wstring chips[4] = {
-        L"6 种汉字塔", L"6 种合体",
-        std::to_wstring(state.totalWaves) + L" 波递增", L"4 种怪物"};
+    const std::wstring chips[4] = {L"6 种汉字塔", L"汉字合体", L"随机事件",
+                                   L"成就系统"};
     for (int i = 0; i < 4; ++i) {
-        const RectF chip{84.0f + i * 142.0f, 402.0f, 130.0f, 30.0f};
+        const RectF chip{84.0f + i * 152.0f, 396.0f, 140.0f, 30.0f};
         renderer.fillRoundRect(chip, 15.0f, theme::kGoldWash);
         renderer.strokeRoundRect(chip, 15.0f, withAlpha(theme::kGold, 0.45f),
                                  1.0f);
@@ -803,66 +866,55 @@ void UI::drawStartScreen(Renderer& renderer, const GameState& state,
     const RectF start = startRect();
     const float pulse = 0.5f + 0.5f * std::sin(time * 2.6f);
     renderer.shadow(start, 16.0f, 8.0f, 0x20000000, 3.0f);
-    renderer.gradientRoundRect(start, 12.0f,
-                               mixColor(theme::kGold, 0xFFFFF6D8, 0.16f + 0.05f * pulse),
-                               theme::kGoldDeep);
+    renderer.gradientRoundRect(
+        start, 12.0f,
+        mixColor(theme::kGold, 0xFFFFF6D8, 0.16f + 0.05f * pulse),
+        theme::kGoldDeep);
     renderer.text(L"开始守卷  →", start, 14.0f, 0xFFFFFDF7, TextAlign::Center,
                   TextVAlign::Middle, theme::kFontSans, true);
 
-    renderer.text(L"鼠标左键建造 / 选中　右键取消　空格暂停　R 重开",
+    renderer.text(L"鼠标左键建造 · 右键取消 · 空格暂停 · R 重开",
                   {84.0f, 626.0f, 760.0f, 22.0f}, 8.8f, theme::kInkFaint,
                   TextAlign::Left, TextVAlign::Middle, theme::kFontSans, false);
 
-    // 右侧“答卷”卡片
-    const RectF back{862.0f, 150.0f, 470.0f, 520.0f};
+    // 右侧“玩法指南”卡片
+    const RectF back{862.0f, 132.0f, 470.0f, 542.0f};
     renderer.fillRoundRect({back.x + 14.0f, back.y + 14.0f, back.w, back.h},
                            16.0f, 0x12000000);
     renderer.fillRoundRect(back, 16.0f, theme::kCard);
     renderer.strokeRoundRect(back, 16.0f, withAlpha(theme::kLineStrong, 0.9f),
                              1.4f);
-    renderer.fillRoundRect({back.x, back.y, back.w, 64.0f}, 16.0f,
+    renderer.fillRoundRect({back.x, back.y, back.w, 60.0f}, 16.0f,
                            theme::kPaperDeep);
-    renderer.line({back.x + 26.0f, back.y + 64.0f},
-                  {back.right() - 26.0f, back.y + 64.0f},
+    renderer.line({back.x + 26.0f, back.y + 60.0f},
+                  {back.right() - 26.0f, back.y + 60.0f},
                   withAlpha(theme::kGold, 0.45f), 1.0f);
-    renderer.text(L"期末答卷", {back.x + 28.0f, back.y + 10.0f, 260.0f, 44.0f},
-                  24.0f, theme::kInk, TextAlign::Left, TextVAlign::Middle,
+    renderer.text(L"玩法指南", {back.x + 28.0f, back.y + 8.0f, 260.0f, 42.0f},
+                  22.0f, theme::kInk, TextAlign::Left, TextVAlign::Middle,
                   theme::kFontSerif, true);
-    renderer.text(L"FINAL EXAM PAPER", {back.x + 282.0f, back.y + 20.0f, 140.0f,
-                                        22.0f},
+    renderer.text(L"GAMEPLAY", {back.x + 282.0f, back.y + 18.0f, 140.0f, 22.0f},
                   7.4f, theme::kInkFaint, TextAlign::Right,
                   TextVAlign::Middle, theme::kFontSans, false);
 
-    // 答卷横线
-    for (int i = 0; i < 9; ++i) {
-        const float y = back.y + 92.0f + i * 34.0f;
-        renderer.line({back.x + 34.0f, y}, {back.right() - 42.0f, y},
-                      withAlpha(theme::kLine, 0.55f), 1.0f);
-        renderer.text(L"答：", {back.x + 30.0f, y - 17.0f, 28.0f, 20.0f}, 9.0f,
-                      theme::kInkFaint, TextAlign::Left, TextVAlign::Middle,
-                      theme::kFontSerif, false);
-    }
-
-    // 朱砂印章（放在答卷右上角，不压住字卡）
-    const Vec2 stamp{back.right() - 34.0f, back.y + 36.0f};
-    renderer.fillCircle(stamp, 23.0f, 0x18B5524A);
-    renderer.strokeCircle(stamp, 23.0f, withAlpha(theme::kRed, 0.72f), 1.8f);
-    renderer.strokeCircle(stamp, 17.0f, withAlpha(theme::kRed, 0.42f), 0.9f);
-    renderer.text(L"守", {stamp.x - 18.0f, stamp.y - 18.0f, 36.0f, 36.0f},
-                  18.0f, theme::kRedDeep, TextAlign::Center,
-                  TextVAlign::Middle, theme::kFontSerif, true);
-
-    // 六张字卡
-    const wchar_t* glyphs[6] = {L"数", L"码", L"英", L"思", L"体", L"题"};
-    for (int i = 0; i < 6; ++i) {
-        const float x = back.x + 34.0f + (i % 3) * 138.0f;
-        const float y = back.bottom() - 174.0f + (i / 3) * 66.0f;
-        const RectF tile{x, y, 116.0f, 48.0f};
-        renderer.fillRoundRect(tile, 9.0f, theme::kPaperWarm);
-        renderer.strokeRoundRect(tile, 9.0f, withAlpha(theme::kLineStrong, 0.8f),
-                                 1.0f);
-        renderer.text(glyphs[i], tile, 21.0f, theme::kInk, TextAlign::Center,
-                      TextVAlign::Middle, theme::kFontSerif, true);
+    const wchar_t* titles[4] = {L"无尽模式", L"随机事件", L"成就系统",
+                                L"汉字合体"};
+    const wchar_t* descs[4] = {
+        L"一天 10 波，昼夜更替，难度随天数一路飙升",
+        L"突击测验 / 断网 / 替考 / 作弊 / 查重 / 大扫除",
+        L"第 10 / 30 / 50 / 100 波解锁专属成就",
+        L"相邻同字或指定字合体成更强的高级塔"};
+    for (int i = 0; i < 4; ++i) {
+        const float y = back.y + 78.0f + i * 96.0f;
+        const RectF row{back.x + 26.0f, y, back.w - 52.0f, 78.0f};
+        renderer.fillRoundRect(row, 10.0f, theme::kPaperWarm);
+        renderer.fillRoundRect({row.x, row.y, 4.0f, row.h}, 2.0f, theme::kGold);
+        renderer.text(titles[i], {row.x + 16.0f, row.y + 6.0f, 220.0f, 22.0f},
+                      12.0f, theme::kInk, TextAlign::Left, TextVAlign::Middle,
+                      theme::kFontSans, true);
+        renderer.text(descs[i], {row.x + 16.0f, row.y + 30.0f, row.w - 32.0f,
+                                 38.0f},
+                      8.6f, theme::kInkSoft, TextAlign::Left, TextVAlign::Middle,
+                      theme::kFontSans, false);
     }
 }
 

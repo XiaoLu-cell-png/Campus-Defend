@@ -50,6 +50,13 @@ private:
     void syncHover();
     void drawMinimap(Renderer& renderer);
 
+    // 随机事件 / 成就
+    void rollRandomEvent();
+    void triggerEvent(EventType type);
+    void updateEvents(float dt);
+    void checkAchievements();
+    void processDropTowers();
+
     Vec2 cursorToCanvas(const POINT& screenPoint) const;
     bool keyPressed(int virtualKey, bool& previous);
 
@@ -67,6 +74,8 @@ private:
     Vec2 mouse_{-100.0f, -100.0f};
     float time_ = 0.0f;
     bool quit_ = false;
+    bool prevInPrep_ = true;   // 检测“新波开始”用于触发随机事件
+    bool prevPlagiarismWave_ = false; // 检测论文查重波清场
 
     bool prevLeft_ = false;
     bool prevRight_ = false;
@@ -78,6 +87,8 @@ private:
     bool prevF3_ = false;
     bool prevF4_ = false;
     bool prevF_ = false;
+    bool prevY_ = false;
+    bool prevN_ = false;
 
     // 性能观测（F3 开关）：正常游戏不显示，答辩时可现场展示刷新率。
     bool showFps_ = false;

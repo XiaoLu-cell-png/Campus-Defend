@@ -761,4 +761,81 @@ void TowerManager::damageTowerAt(Map& map, const Cell& cell, int amount,
     }
 }
 
+void TowerManager::shuffleAllTowers(Map& map, GameState& state,
+                                    Effects& effects) {
+    // 收集所有存活的塔，先释放它们的占位。
+    std::vector<TowerKind> kinds;
+    for (auto& tower : towers_) {
+        if (!tower || !tower->alive()) continue;
+        kinds.push_back(tower->kind());
+        map.occupy(tower->cell(), false);
+    }
+    if (kinds.empty()) return;
+
+    // 收集所有可建草地。
+    std::vector<Cell> cells;
+    for (int r = 0; r < map.rows(); ++r) {
+        for (int c = 0; c < map.cols(); ++c) {
+            if (map.canBuild({r, c})) cells.push_back({r, c});
+        }
+    }
+
+    // 用确定性噪声洗牌（每次事件 time_ 不同，结果也不同）。
+    for (std::size_t i = cells.size(); i > 1; --i) {
+        const int j = static_cast<int>(
+            Renderer::noise01(static_cast<int>(i),
+                              static_cast<int>(time_ * 1000.0f), 3) *
+            i);
+        std::swap(cells[i - 1], cells[j]);
+    }
+
+    // 重新分配塔位。
+    std::size_t idx = 0;
+    for (auto& tower : towers_) {
+        if (!tower || !tower->alive()) continue;
+        if (idx < cells.size()) {
+            tower->setCell(cells[idx]);
+            map.occupy(cells[idx], true);
+            ++idx;
+        }
+    }
+    state.toast(L"大扫除！所有塔的位置被打乱了", 3.0f);
+    effects.screenShake(4.0f, 0.4f);
+}
+
+bool TowerManager::placeRandomMergedTower(Map& map, GameState& state,
+                                          Effects& effects) {
+    static const TowerKind merged[] = {
+        TowerKind::Algorithm,    TowerKind::Translation,
+        TowerKind::RealQuestion, TowerKind::Comprehensive,
+        TowerKind::Fitness,      TowerKind::Program};
+    const int mergedCount = 6;
+
+    std::vector<Cell> cells;
+    for (int r = 0; r < map.rows(); ++r) {
+        for (int c = 0; c < map.cols(); ++c) {
+            if (map.canBuild({r, c})) cells.push_back({r, c});
+        }
+    }
+    if (cells.empty()) {
+        state.points += 150;
+        state.toast(L"没有空位，掉落塔折现 +150 灵感", 2.5f);
+        return false;
+    }
+
+    const int seed = static_cast<int>(time_ * 1000.0f);
+    const int ci = static_cast<int>(
+        Renderer::noise01(1, seed, 7) * cells.size());
+    const int ki = static_cast<int>(
+        Renderer::noise01(2, seed, 11) * mergedCount);
+    const TowerKind kind = merged[ki];
+
+    Tower* tower = addTower(map, kind, cells[ci]);
+    tower->onMergeBirth();
+    state.merges += 1;
+    effects.mergeBurst(tower->center(map));
+    state.toast(L"掉落高级塔：" + tower->name(), 2.6f);
+    return true;
+}
+
 } // namespace cwd

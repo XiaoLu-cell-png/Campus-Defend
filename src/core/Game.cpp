@@ -245,6 +245,18 @@ void Game::handleInput() {
         state_.speedLevel = (state_.speedLevel % 3) + 1;
         state_.toast(L"游戏速度 ×" + std::to_wstring(state_.speedLevel), 1.4f);
     }
+    // 论文查重：Y 接受 / N 拒绝。
+    if (state_.plagiarismOffer) {
+        if (keyPressed('Y', prevY_)) {
+            state_.plagiarismOffer = false;
+            state_.nextWaveDoubled = 1;
+            state_.toast(L"接受挑战：下一波怪物翻倍，30 秒内清空 +10 耐久", 3.2f);
+        } else if (keyPressed('N', prevN_)) {
+            state_.plagiarismOffer = false;
+            state_.eventType = EventType::None;
+            state_.toast(L"拒绝了论文查重挑战", 2.0f);
+        }
+    }
     if (keyPressed(VK_ESCAPE, prevEsc_)) {
         if (state_.helpOpen) {
             state_.helpOpen = false;
@@ -433,6 +445,29 @@ void Game::update(float dt) {
     towers_.update(sdt, map_, monsters_, state_, effects_);
     effects_.update(sdt);
 
+    // 检测准备 → 战斗（新波开始）触发随机事件 + 成就。
+    if (prevInPrep_ && !state_.inPrep) {
+        if (state_.nextWaveDoubled == 2) state_.eventTimer = 30.0f;  // 挑战波开始计时
+        if (state_.waveNo >= 2) rollRandomEvent();
+        checkAchievements();
+    } else if (!prevInPrep_ && state_.inPrep &&
+               state_.nextWaveDoubled == 2) {
+        // 论文查重挑战波清场：30 秒内清空则获得免死金牌。
+        if (state_.eventTimer > 0.0f) {
+            state_.maxHp += 10;
+            state_.hp = std::min(state_.maxHp, state_.hp + 10);
+            state_.showBanner(L"免死金牌！答卷耐久 +10", 3.0f);
+            state_.toast(L"限时清空成功，获得免死金牌", 3.0f);
+        } else {
+            state_.toast(L"论文查重超时，挑战失败", 2.5f);
+        }
+        state_.nextWaveDoubled = 0;
+        state_.eventType = EventType::None;
+    }
+    prevInPrep_ = state_.inPrep;
+
+    updateEvents(dt);
+    processDropTowers();
     checkEnd();
 }
 
@@ -459,6 +494,122 @@ void Game::checkEnd() {
         state_.helpOpen = false;
         state_.toast(L"全部波次完成，答卷守住！", 3.0f);
         sound::victory();
+    }
+}
+
+// =============================================================================
+//  随机事件 / 成就
+// =============================================================================
+void Game::rollRandomEvent() {
+    // 有事件等待选择 / 挑战进行中时不重复触发。
+    if (state_.plagiarismOffer) return;
+    if (state_.nextWaveDoubled == 2) return;
+
+    const float roll = Renderer::noise01(state_.waveNo,
+                                         static_cast<int>(time_ * 1000.0f), 1);
+    if (roll >= config::kEventChance) return;
+
+    const EventType types[6] = {
+        EventType::Quiz,        EventType::NetworkDown,
+        EventType::Substitute,  EventType::Cheat,
+        EventType::Plagiarism,  EventType::Cleanup};
+    const int idx = static_cast<int>(
+        Renderer::noise01(state_.waveNo, 2, 5) * 6.0f);
+    triggerEvent(types[idx]);
+}
+
+void Game::triggerEvent(EventType type) {
+    switch (type) {
+        case EventType::Quiz: {
+            state_.eventType = type;
+            state_.eventTimer = 15.0f;
+            state_.speedMult = 1.30f;
+            state_.goldMult = 2.0f;
+            state_.showBanner(L"【突击测验】", 2.2f);
+            state_.toast(L"15 秒内怪物移速 +30%，但击杀金币翻倍！", 3.2f);
+            break;
+        }
+        case EventType::NetworkDown: {
+            state_.eventType = type;
+            const int route =
+                (Renderer::noise01(3, state_.waveNo, 9) < 0.5f) ? 0 : 1;
+            state_.eventRoute = route;
+            waves_.blockRoute(route, state_);
+            state_.showBanner(L"【宿舍断网】", 2.2f);
+            state_.toast(route == 0 ? L"主路断网，本波怪物只走侧门"
+                                    : L"侧门断网，本波怪物只走主路",
+                         3.2f);
+            break;
+        }
+        case EventType::Substitute: {
+            state_.eventType = type;
+            const int count =
+                1 + ((Renderer::noise01(4, state_.waveNo, 13) < 0.5f) ? 1 : 0);
+            for (int i = 0; i < count; ++i) {
+                monsters_.spawnSubstituteBoss(i % 2);
+            }
+            state_.showBanner(L"【替考风波】", 2.2f);
+            state_.toast(L"变异 BOSS 混入考场！击杀后掉落高级塔", 3.2f);
+            break;
+        }
+        case EventType::Cheat: {
+            state_.eventType = type;
+            monsters_.markInvisibleRandom(0.35f);
+            state_.showBanner(L"【抄袭作弊】", 2.2f);
+            state_.toast(L"部分怪隐身了！用英语塔减速或题库塔 AOE 显形", 3.2f);
+            break;
+        }
+        case EventType::Plagiarism: {
+            state_.eventType = type;
+            state_.plagiarismOffer = true;
+            state_.showBanner(L"【论文查重】", 2.2f);
+            state_.toast(L"是否接受限时挑战？（Y 接受 / N 拒绝）", 3.2f);
+            break;
+        }
+        case EventType::Cleanup: {
+            state_.eventType = type;
+            towers_.shuffleAllTowers(map_, state_, effects_);
+            state_.showBanner(L"【大扫除】", 2.2f);
+            break;
+        }
+        default:
+            break;
+    }
+}
+
+void Game::updateEvents(float dt) {
+    if (state_.eventTimer <= 0.0f) return;
+    state_.eventTimer -= dt;
+    if (state_.eventTimer > 0.0f) return;
+    state_.eventTimer = 0.0f;
+    if (state_.eventType == EventType::Quiz) {
+        state_.speedMult = 1.0f;
+        state_.goldMult = 1.0f;
+        state_.eventType = EventType::None;
+        state_.toast(L"突击测验结束，怪物恢复正常", 2.0f);
+    }
+}
+
+void Game::checkAchievements() {
+    static const int milestones[4] = {10, 30, 50, 100};
+    static const wchar_t* names[4] = {L"早八全勤", L"图书馆钉子户", L"顺利毕业",
+                                      L"延毕战神"};
+    for (int i = 0; i < 4; ++i) {
+        if (state_.waveNo >= milestones[i] && !state_.achievement[i]) {
+            state_.achievement[i] = true;
+            state_.score += 500;
+            state_.showBanner(std::wstring(L"成就解锁 · ") + names[i], 3.5f);
+            state_.toast(L"坚持到第 " + std::to_wstring(milestones[i]) +
+                             L" 波！",
+                         3.0f);
+        }
+    }
+}
+
+void Game::processDropTowers() {
+    while (state_.dropTowerPending > 0) {
+        --state_.dropTowerPending;
+        towers_.placeRandomMergedTower(map_, state_, effects_);
     }
 }
 

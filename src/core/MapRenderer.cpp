@@ -23,22 +23,25 @@ Vec2 offsetPoint(const Vec2& p, float dx, float dy) {
     return {p.x + dx, p.y + dy};
 }
 
-// 波次 → 时段：8 波从清晨一路考到通宵。
+// 波次 → 时段：每 10 波（一天）循环一轮，从清晨一路考到通宵。
 struct AmbientTone {
     const wchar_t* label;
     std::uint32_t color;  // ARGB，alpha 即色调叠加强度
 };
 
 AmbientTone ambientForWave(int wave) {
-    switch (wave) {
-        case 1:  return {L"清晨", 0x16FFD9A0};
-        case 2:  return {L"上午", 0x08FFFFFF};
-        case 3:  return {L"正午", 0x00FFFFFF};
-        case 4:  return {L"午后", 0x14FFBE62};
-        case 5:  return {L"黄昏", 0x28FF8A3E};
-        case 6:  return {L"傍晚", 0x2E5A4A8E};
-        case 7:  return {L"深夜", 0x4610183C};
-        case 8:  return {L"通宵", 0x540A0E24};
+    const int phase = ((wave - 1) % 10 + 10) % 10;  // 0..9 当天时段
+    switch (phase) {
+        case 0: return {L"清晨", 0x16FFD9A0};
+        case 1: return {L"上午", 0x08FFFFFF};
+        case 2: return {L"正午", 0x00FFFFFF};
+        case 3: return {L"午后", 0x14FFBE62};
+        case 4: return {L"黄昏", 0x28FF8A3E};
+        case 5: return {L"傍晚", 0x2E5A4A8E};
+        case 6: return {L"深夜", 0x4610183C};
+        case 7: return {L"通宵", 0x540A0E24};
+        case 8: return {L"凌晨", 0x4E141A2C};
+        case 9: return {L"黎明", 0x2A303C50};
         default: return {L"", 0x00FFFFFF};
     }
 }

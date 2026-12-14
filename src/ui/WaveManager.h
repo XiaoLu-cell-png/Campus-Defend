@@ -34,6 +34,9 @@ public:
     // 无尽模式：通关结算后继续，从第 9 波起无限刷。
     void startEndless(GameState& state);
 
+    // 宿舍断网：封锁当前波某条路线（移除该路线所有刷怪组）。
+    void blockRoute(int route, GameState& state);
+
     int currentWave() const { return waveIndex_ + 1; }
     int totalWaves() const { return static_cast<int>(waves_.size()); }
     bool allCleared() const { return finished_; }

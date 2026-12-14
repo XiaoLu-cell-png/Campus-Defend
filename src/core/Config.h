@@ -34,6 +34,10 @@ inline constexpr int   kStartHP       = 100;
 inline constexpr int   kStartPoints   = 220;
 inline constexpr float kFirstPrep     = 8.0f;
 inline constexpr float kBetweenPrep   = 6.0f;
+
+// 无尽模式：一天 = 10 波，昼夜按天循环。
+inline constexpr int   kWavesPerDay   = 10;
+inline constexpr float kEventChance   = 0.35f;  // 每波开始触发随机事件的概率
 // 提前开波奖励 = kSkipBase + 剩余准备秒数 × kSkipPerSec（越早开波越划算）。
 inline constexpr int   kSkipBase      = 12;
 inline constexpr float kSkipPerSec    = 3.5f;

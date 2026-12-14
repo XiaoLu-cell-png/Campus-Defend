@@ -37,6 +37,11 @@ public:
     // 瞌睡怪光环：返回附近塔攻速系数（1.0=正常，0.55=被严重拖慢）。
     float drowsyFactor(const Vec2& p) const;
 
+    // 抄袭作弊：随机让部分存活怪隐身（需减速 / 题 AOE 显形）。
+    void markInvisibleRandom(float fraction);
+    // 替考风波：刷新一只双倍血量、击杀掉落高级塔的变异 BOSS。
+    int spawnSubstituteBoss(int route);
+
     void update(float dt, Map& map, GameState& state, Effects& effects,
                 TowerManager& towers);
     void draw(Renderer& renderer, const Map& map, int focusTargetId,

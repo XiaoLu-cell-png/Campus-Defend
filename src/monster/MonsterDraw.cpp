@@ -27,6 +27,16 @@ void MonsterManager::draw(Renderer& renderer, const Map& map, int focusTargetId,
         const auto& s = monster.stats();
         const bool boss = monster.isBoss();
 
+        // 抄袭作弊：隐身怪只画一圈若隐若现的轮廓，其余省略。
+        if (monster.invisible()) {
+            const float blink =
+                0.5f + 0.5f * std::sin(time * 6.0f + monster.bobPhase());
+            renderer.fillCircle(p, r, withAlpha(s.color, 0.04f + 0.05f * blink));
+            renderer.strokeCircle(p, r, withAlpha(s.color, 0.10f + 0.16f * blink),
+                                  1.6f);
+            continue;
+        }
+
         // 投影
         renderer.fillEllipse({p.x - r * 0.78f, p.y + r * 0.68f, r * 1.56f,
                               r * 0.46f},

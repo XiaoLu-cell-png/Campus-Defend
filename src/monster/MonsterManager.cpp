@@ -77,6 +77,27 @@ float MonsterManager::drowsyFactor(const Vec2& p) const {
     return best;
 }
 
+void MonsterManager::markInvisibleRandom(float fraction) {
+    for (auto& m : monsters_) {
+        if (!m.alive() || m.isBoss()) continue;
+        if (Renderer::noise01(m.id(), 7, 3) < fraction) {
+            m.setInvisible(true);
+        }
+    }
+}
+
+int MonsterManager::spawnSubstituteBoss(int route) {
+    if (static_cast<int>(monsters_.size()) >= config::kMaxMonsters) return -1;
+    const int id = nextId_++;
+    const float globalHp = config::waveHpScale(level_);
+    const float globalSpeed = config::waveSpeedScale(level_);
+    // 双倍血量（再乘波次成长），击杀后掉落一座高级塔。
+    monsters_.emplace_back(id, MonsterKind::Boss, 2.0f * globalHp,
+                           globalSpeed, route);
+    monsters_.back().setDropTower(true);
+    return id;
+}
+
 void MonsterManager::update(float dt, Map& map, GameState& state,
                             Effects& effects, TowerManager& towers) {
     time_ += dt;
@@ -103,7 +124,7 @@ void MonsterManager::updateMovement(float dt, Map& map, GameState& state,
         const float total = std::max(1.0f, map.pathLength(route));
         // 地形影响：减速带 / 加速带改变当前格子的移动速度。
         const float terrain = map.terrainSpeedFactor(map.cellFromPoint(monster.position()));
-        const float speed = monster.currentSpeed() * terrain;
+        const float speed = monster.currentSpeed() * terrain * state.speedMult;
         monster.setPathDistance(monster.pathDistance() + speed * dt);
         monster.setPathProgress(
             std::clamp(monster.pathDistance() / total, 0.0f, 1.0f));
@@ -354,10 +375,13 @@ void MonsterManager::onKilled(Monster& monster, GameState& state,
                               Effects& effects) {
     if (state.focusTargetId == monster.id()) state.focusTargetId = -1;
     state.kills += 1;
-    state.points += monster.bounty();
+    state.points += static_cast<int>(std::lround(monster.bounty() * state.goldMult));
     state.score += monster.bounty() * 3;
     if (monster.elite()) state.eliteKills += 1;
     if (monster.isBoss()) state.bossKills += 1;
+    if (monster.dropTower()) {
+        ++state.dropTowerPending;  // 替考风波：变异 BOSS 掉落一座高级塔
+    }
 
     effects.ring(monster.position(), 6.0f, monster.radius() * 2.6f,
                  withAlpha(monster.stats().color, 0.8f), 0.35f, 1.8f);
@@ -498,6 +522,10 @@ void MonsterManager::damageArea(const Vec2& center, float radius, float amount,
         effects.damageNumber(
             {monster.position().x, monster.position().y - monster.radius() * 0.4f},
             static_cast<int>(std::lround(amount)), critical && isPrimary);
+        // 抄袭作弊：题塔 AOE 能显形隐身怪。
+        if (source == TowerKind::Question || source == TowerKind::RealQuestion) {
+            monster.setInvisible(false);
+        }
         if (monster.dead()) {
             onKilled(monster, state, effects);
         }
@@ -509,6 +537,7 @@ void MonsterManager::damageArea(const Vec2& center, float radius, float amount,
 void MonsterManager::applySlow(int id, float percent, float duration) {
     if (Monster* monster = find(id)) {
         monster->applySlow(percent, duration);
+        monster->setInvisible(false);  // 抄袭作弊：减速显形
     }
 }
 
@@ -519,6 +548,7 @@ void MonsterManager::applySlowArea(const Vec2& center, float radius,
         if (!monster.alive()) continue;
         if (distSq(monster.position(), center) <= r2) {
             monster.applySlow(percent, duration);
+            monster.setInvisible(false);
         }
     }
 }

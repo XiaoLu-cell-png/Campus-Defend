@@ -69,6 +69,10 @@ public:
     bool sell(Map& map, const Cell& cell, GameState& state, Effects& effects);
     bool upgrade(Map& map, const Cell& cell, GameState& state, Effects& effects);
 
+    // 随机事件：大扫除（打乱所有塔位）、替考风波（掉落高级塔）。
+    void shuffleAllTowers(Map& map, GameState& state, Effects& effects);
+    bool placeRandomMergedTower(Map& map, GameState& state, Effects& effects);
+
     // ---- 合体 ---------------------------------------------------------------
     bool canMerge(const Cell& a, const Cell& b) const;
     bool tryMerge(Map& map, const Cell& a, const Cell& b, GameState& state,

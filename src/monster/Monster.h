@@ -80,6 +80,13 @@ public:
     void promoteMiniBoss();
     bool miniBoss() const { return miniBoss_; }
 
+    // 抄袭作弊：隐身，需减速 / AOE 显形。
+    bool invisible() const { return invisible_; }
+    void setInvisible(bool value) { invisible_ = value; }
+    // 替考风波：变异 BOSS 被击杀后掉落一座高级塔。
+    bool dropTower() const { return dropTower_; }
+    void setDropTower(bool value) { dropTower_ = value; }
+
     // ---- 路径 ---------------------------------------------------------------
     float pathDistance() const { return pathDistance_; }
     void setPathDistance(float value) { pathDistance_ = value; }
@@ -193,6 +200,8 @@ private:
     bool enraged_ = false;
     bool dead_ = false;
     bool leaked_ = false;
+    bool invisible_ = false;
+    bool dropTower_ = false;
 };
 
 } // namespace cwd

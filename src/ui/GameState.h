@@ -69,6 +69,19 @@ struct GameState {
     float damageDealt = 0.0f;
     float elapsed = 0.0f;
 
+    // ---- 里程碑成就（无尽模式） ---------------------------------------------
+    bool  achievement[4] = {false, false, false, false}; // 早八全勤/钉子户/毕业/延毕
+
+    // ---- 随机事件 -----------------------------------------------------------
+    EventType eventType = EventType::None;  // 当前生效的事件
+    float   eventTimer = 0.0f;              // 事件剩余时间
+    int     eventRoute = -1;                // 宿舍断网：被封锁的路线
+    bool    plagiarismOffer = false;        // 论文查重：等待玩家选择
+    int     nextWaveDoubled = 0;            // 论文查重：0无/1下一波翻倍/2挑战进行中
+    float   speedMult = 1.0f;               // 突击测验：全局怪物移速倍率
+    float   goldMult = 1.0f;                // 突击测验：全局击杀金币倍率
+    int     dropTowerPending = 0;           // 替考风波：待掉落的高级塔数量
+
     // -------------------------------------------------------------------------
     // 开局 / 重开
     // -------------------------------------------------------------------------
@@ -117,6 +130,16 @@ struct GameState {
         bossKills = 0;
         damageDealt = 0.0f;
         elapsed = 0.0f;
+
+        achievement[0] = achievement[1] = achievement[2] = achievement[3] = false;
+        eventType = EventType::None;
+        eventTimer = 0.0f;
+        eventRoute = -1;
+        plagiarismOffer = false;
+        nextWaveDoubled = 0;
+        speedMult = 1.0f;
+        goldMult = 1.0f;
+        dropTowerPending = 0;
     }
 
     // 显示一个小提示（不覆盖更长的重要提示）
@@ -136,6 +159,15 @@ struct GameState {
 
     float hpRatio() const {
         return maxHp > 0 ? static_cast<float>(hp) / static_cast<float>(maxHp) : 0.0f;
+    }
+
+    // 当前是第几天（1 天 = kWavesPerDay 波）。
+    int day() const {
+        return waveNo > 0 ? (waveNo - 1) / config::kWavesPerDay + 1 : 1;
+    }
+    // 当天第几波（1..kWavesPerDay）。
+    int waveInDay() const {
+        return waveNo > 0 ? (waveNo - 1) % config::kWavesPerDay + 1 : 1;
     }
 };
 

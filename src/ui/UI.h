@@ -59,6 +59,7 @@ private:
     void drawMapHover(Renderer& renderer, const GameState& state,
                       const Map& map);
     void drawBanners(Renderer& renderer, const GameState& state, float time);
+    void drawEventHUD(Renderer& renderer, const GameState& state, float time);
     void drawStartScreen(Renderer& renderer, const GameState& state,
                          float time);
     void drawResultScreen(Renderer& renderer, const GameState& state,
