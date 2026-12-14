@@ -408,13 +408,14 @@ void UI::drawTowerCard(Renderer& renderer, const GameState& state,
     RectF card = cardRect(index);
     if (hovered) card.y -= 2.0f;
     const auto& s = towerStats(kind);
+    const std::uint32_t iconColor = towerColor(kind);
     const bool selected = state.buildKind == kind;
     const bool affordable = state.points >= s.cost;
 
     // 卡片不使用实时阴影/渐变：每帧 6 张卡片的 GDI+ 渐变是主要瓶颈。
     // 用 1px 硬边框 + 极浅底色保持层级，观感更干净，帧率也稳定。
     renderer.fillRoundRect(card, 10.0f,
-                           mixColor(theme::kCard, s.color, 0.045f));
+                           mixColor(theme::kCard, iconColor, 0.045f));
     renderer.strokeRoundRect(card, 10.0f,
                              withAlpha(selected ? theme::kGoldDeep
                                                 : theme::kLine,
@@ -423,7 +424,7 @@ void UI::drawTowerCard(Renderer& renderer, const GameState& state,
 
     // 左侧学科色条
     renderer.fillRoundRect({card.x + 6.0f, card.y + 8.0f, 3.2f, card.h - 16.0f},
-                           1.6f, withAlpha(s.color, 0.88f));
+                           1.6f, withAlpha(iconColor, 0.88f));
 
     drawTowerGlyphBadge(renderer, kind, {card.x + 14.0f, card.y + 12.0f, 40.0f,
                                          40.0f}, 23.0f);

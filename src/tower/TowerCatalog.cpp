@@ -23,6 +23,17 @@ int indexOf(TowerKind kind) {
     return static_cast<int>(kind);
 }
 
+// 同基础塔合体：保持色相不变，把明度压低，形成“更厚、更深”的学科色。
+std::uint32_t deepenColor(std::uint32_t color, float factor) {
+    const std::uint32_t a = color & 0xFF000000u;
+    const std::uint32_t r = static_cast<std::uint32_t>(
+        ((color >> 16) & 0xFFu) * factor);
+    const std::uint32_t g = static_cast<std::uint32_t>(
+        ((color >> 8) & 0xFFu) * factor);
+    const std::uint32_t b = static_cast<std::uint32_t>((color & 0xFFu) * factor);
+    return a | (r << 16) | (g << 8) | b;
+}
+
 std::array<TowerStats, kKindCount> buildCatalog() {
     std::array<TowerStats, kKindCount> table{};
 
@@ -158,7 +169,7 @@ std::array<TowerStats, kKindCount> buildCatalog() {
         s.description = L"超远光束，基础只命中 1 个目标；升级后增加穿透目标，并提高前一目标的穿透伤害。";
         s.damage = 76.0f;
         s.interval = 0.72f;
-        s.rangeCells = 4.3f;
+        s.rangeCells = 3.8f;
         s.maxHp = 220;
         s.chain = true;
         s.penetrationTargets = 1;
@@ -263,10 +274,10 @@ std::array<TowerStats, kKindCount> buildCatalog() {
         s.name = L"程序塔";
         s.role = L"极速 · 三连发";
         s.shortHint = L"0.15 秒一轮，基础三连发；升级 +1 发、每发 +5 伤害";
-        s.description = L"0.15 秒一轮的高速弹幕，基础一次三连发；每次升级额外 +1 发，并让每发基础伤害 +5。连续攻击同一目标时，每次 +10 伤害，最多叠 5 层，换目标重置。";
+        s.description = L"0.15 秒一轮的高速弹幕，基础一次三连发；每次升级额外 +1 发，并让每发基础伤害 +5。连续攻击同一目标时，每层 +7 伤害，最多叠 5 层，换目标重置。";
         s.damage = 13.0f;
         s.interval = 0.15f;
-        s.rangeCells = 2.2f;
+        s.rangeCells = 2.7f;
         s.programShots = 3;
         s.maxHp = 240;
         s.color = 0xFF3E6A6A;
@@ -393,7 +404,20 @@ std::wstring towerName(TowerKind kind) { return towerStats(kind).name; }
 
 std::wstring towerGlyph(TowerKind kind) { return towerStats(kind).glyph; }
 
-std::uint32_t towerColor(TowerKind kind) { return towerStats(kind).color; }
+std::uint32_t towerColor(TowerKind kind) {
+    if (!isMergedTower(kind)) return towerStats(kind).color;
+
+    // 合成塔颜色不是另写死的一组色，而是由配方推导：
+    // 两种不同基础塔 -> 取两者中间色；同种基础塔 -> 原色加深。
+    for (const auto& recipe : mergeRecipes()) {
+        if (recipe.result != kind) continue;
+        const std::uint32_t a = towerColor(recipe.a);
+        const std::uint32_t b = towerColor(recipe.b);
+        if (recipe.a == recipe.b) return deepenColor(a, 0.74f);
+        return mixColor(a, b, 0.5f);
+    }
+    return towerStats(kind).color;
+}
 
 float towerRangePx(TowerKind kind) {
     return towerStats(kind).rangeCells * config::kCell;

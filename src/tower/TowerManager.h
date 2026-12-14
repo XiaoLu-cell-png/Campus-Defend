@@ -113,6 +113,9 @@ private:
     int bestTarget(const Tower& tower, const MonsterManager& monsters) const;
     int nearestTarget(const Tower& tower, const MonsterManager& monsters,
                       int excludeId = -1) const;
+    // 题库/真题专用：BOSS > 小BOSS > 普通怪，同档优先当前血量更多者。
+    int priorityTarget(const Tower& tower,
+                       const MonsterManager& monsters) const;
     std::vector<int> nearestTargets(const Tower& tower,
                                     const MonsterManager& monsters,
                                     int maxCount) const;

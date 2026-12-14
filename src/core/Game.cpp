@@ -469,6 +469,8 @@ void Game::render() {
     if (!renderer_.ok()) return;
 
     renderer_.beginFrame(theme::kPaperWarm);
+    // 试卷命中时整屏轻微震颤；无震动时 offset 为 0，不影响正常画面。
+    renderer_.setCameraOffset(effects_.shakeOffset(time_));
 
     MapPreview preview;
     if (state_.phase == Phase::Running && state_.buildKind != TowerKind::None &&

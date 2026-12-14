@@ -67,6 +67,7 @@ inline constexpr wchar_t kFontSerifAlt[] = L"Noto Serif SC Black";
 inline constexpr wchar_t kFontSans[] = L"Noto Sans SC";
 inline constexpr wchar_t kFontSansMedium[] = L"Noto Sans SC Medium";
 inline constexpr wchar_t kFontMono[] = L"Consolas";
+inline constexpr wchar_t kFontMath[] = L"Cambria Math";
 
 // 统一圆角
 inline constexpr float kRadiusCard = 12.0f;

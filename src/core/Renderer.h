@@ -74,6 +74,8 @@ public:
 
     // 每帧结束：把设计画布等比缩放到窗口，四周留暖色边
     void endFrame(HDC target, int windowW, int windowH);
+    // 在 beginFrame 之后调用：整屏/战场的相机偏移（用于命中震颤）。
+    void setCameraOffset(const Vec2& offset);
 
     // 把另一张同尺寸画布贴到当前画布（用于地图静态缓存）
     void drawFrom(const Renderer& source, const RectF& dest);

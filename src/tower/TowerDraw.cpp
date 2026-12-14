@@ -35,6 +35,113 @@ std::uint32_t contrastInk(std::uint32_t color) {
     return theme::kInk;
 }
 
+// 强壮肱二头肌：用粗线 + 拳头 + 鼓起的肌肉表达；体测合体后加跳动火焰。
+// 深色画布上的浅色图标：保留学科色相，略微提亮，避免糊进背景。
+std::uint32_t liftIconColor(std::uint32_t color) {
+    return mixColor(color, 0xFFFFF3D6, 0.28f);
+}
+
+void drawBicepIcon(Renderer& renderer, Vec2 c, float s, std::uint32_t color,
+                   float alpha, bool flame, float time) {
+    const std::uint32_t ink = withAlpha(color, alpha);
+    renderer.line({c.x - s * 0.62f, c.y + s * 0.28f},
+                  {c.x - s * 0.18f, c.y - s * 0.16f}, ink, s * 0.34f);
+    renderer.line({c.x - s * 0.18f, c.y - s * 0.16f},
+                  {c.x + s * 0.36f, c.y - s * 0.42f}, ink, s * 0.25f);
+    renderer.fillCircle({c.x + s * 0.43f, c.y - s * 0.48f}, s * 0.16f, ink);
+    renderer.fillCircle({c.x - s * 0.08f, c.y - s * 0.06f}, s * 0.23f, ink);
+    // 肌肉高光，浅色小弧让图标不糊成一团。
+    renderer.line({c.x - s * 0.25f, c.y - s * 0.02f},
+                  {c.x - s * 0.02f, c.y + s * 0.08f},
+                  withAlpha(0xFFFFF8E5, alpha * 0.55f), s * 0.08f);
+
+    if (!flame) return;
+    for (int i = 0; i < 3; ++i) {
+        const float phase = time * (6.0f + i) + i * 1.7f;
+        const float flick = 0.7f + 0.3f * std::sin(phase);
+        const float baseX = c.x - s * 0.5f + i * s * 0.34f;
+        const float baseY = c.y - s * 0.45f;
+        const float h = s * (0.38f + 0.16f * flick);
+        const std::vector<Vec2> tongue = {
+            {baseX - s * 0.12f, baseY}, {baseX, baseY - h},
+            {baseX + s * 0.12f, baseY}};
+        renderer.fillPolygon(tongue,
+                             withAlpha(0xFFF08A2E, alpha * (0.65f + 0.2f * flick)));
+        const std::vector<Vec2> core = {
+            {baseX - s * 0.055f, baseY}, {baseX, baseY - h * 0.58f},
+            {baseX + s * 0.055f, baseY}};
+        renderer.fillPolygon(core,
+                             withAlpha(0xFFFFD36A, alpha * (0.75f + 0.15f * flick)));
+    }
+}
+
+// 思政书本：翻开的两页 + 书脊；综测合体后书页开始翻动。
+void drawBookIcon(Renderer& renderer, Vec2 c, float s, std::uint32_t color,
+                  float alpha, bool flip, float time) {
+    const float w = s * 0.62f;
+    const float h = s * 0.5f;
+    const std::uint32_t fill = withAlpha(color, alpha * 0.55f);
+    const std::uint32_t ink = withAlpha(color, alpha);
+    const std::vector<Vec2> left = {
+        {c.x - w, c.y - h * 0.75f}, {c.x, c.y - h * 0.5f},
+        {c.x, c.y + h * 0.75f}, {c.x - w, c.y + h * 0.5f}};
+    const std::vector<Vec2> right = {
+        {c.x, c.y - h * 0.5f}, {c.x + w, c.y - h * 0.75f},
+        {c.x + w, c.y + h * 0.5f}, {c.x, c.y + h * 0.75f}};
+    renderer.fillPolygon(left, fill);
+    renderer.fillPolygon(right, fill);
+    renderer.polyline(left, ink, 1.0f, true);
+    renderer.polyline(right, ink, 1.0f, true);
+    renderer.line({c.x, c.y - h * 0.5f}, {c.x, c.y + h * 0.75f}, ink, 1.1f);
+    for (int row = 0; row < 2; ++row) {
+        const float dy = h * (0.08f + row * 0.3f);
+        renderer.line({c.x - w * 0.75f, c.y - h * 0.25f + dy},
+                      {c.x - w * 0.18f, c.y - h * 0.08f + dy},
+                      withAlpha(color, alpha * 0.5f), 0.7f);
+        renderer.line({c.x + w * 0.18f, c.y - h * 0.08f + dy},
+                      {c.x + w * 0.75f, c.y - h * 0.25f + dy},
+                      withAlpha(color, alpha * 0.5f), 0.7f);
+    }
+
+    if (!flip) return;
+    // 周期性翻页：从右页立起、落下、再立起。
+    const float t = 0.5f + 0.5f * std::sin(time * 2.8f + c.x * 0.03f);
+    const float reach = w * (0.18f + 0.72f * t);
+    const float lift = h * (0.55f + 0.35f * t);
+    const Vec2 tip{c.x + reach, c.y - lift};
+    const std::vector<Vec2> page = {
+        {c.x, c.y - h * 0.5f}, tip, {c.x + reach * 0.75f, c.y + h * 0.42f},
+        {c.x, c.y + h * 0.75f}};
+    renderer.fillPolygon(page, withAlpha(0xFFF3E4C0, alpha * 0.9f));
+    renderer.polyline(page, ink, 0.9f, true);
+}
+
+void drawPaperStack(Renderer& renderer, Vec2 pos, std::uint32_t color,
+                    bool real, float time) {
+    const int sheets = real ? 5 : 3;
+    const float w = real ? 17.0f : 13.0f;
+    const float h = real ? 11.0f : 8.0f;
+    const float bob = std::sin(time * 13.0f) * 0.8f;
+    for (int i = sheets - 1; i >= 0; --i) {
+        const float ox = -static_cast<float>(i) * 1.3f;
+        const float oy = -static_cast<float>(i) * 1.1f;
+        const RectF sheet{pos.x - w * 0.5f + ox, pos.y - h * 0.5f + oy + bob,
+                          w, h};
+        renderer.fillRoundRect(
+            sheet, 1.2f,
+            withAlpha(mixColor(0xFFFFF8E8, color, 0.12f), 0.97f));
+        renderer.strokeRoundRect(sheet, 1.2f, color, 0.9f);
+        if (i == 0) {
+            renderer.line({sheet.x + 2.0f, sheet.y + h * 0.35f},
+                          {sheet.right() - 2.0f, sheet.y + h * 0.35f},
+                          withAlpha(color, 0.75f), 0.8f);
+            renderer.line({sheet.x + 2.0f, sheet.y + h * 0.66f},
+                          {sheet.right() - 4.0f, sheet.y + h * 0.66f},
+                          withAlpha(color, 0.55f), 0.7f);
+        }
+    }
+}
+
 } // namespace
 
 void TowerManager::draw(Renderer& renderer, const Map& map,
@@ -47,16 +154,36 @@ void TowerManager::draw(Renderer& renderer, const Map& map,
         if (!tower || !tower->alive() || !tower->isAura()) continue;
         const Vec2 center = tower->center(map);
         const auto& s = tower->stats();
+        const float auraRadius = s.rangeCells * config::kCell;
         if (!s.globalAura && s.rangeCells > 0.0f) {
-            const float radius = s.rangeCells * config::kCell;
-            renderer.fillCircle(center, radius, withAlpha(tower->color(), 0.035f));
+            renderer.fillCircle(center, auraRadius,
+                               withAlpha(tower->color(), 0.035f));
             renderer.dashedRoundRect(
-                {center.x - radius, center.y - radius, radius * 2.0f,
-                 radius * 2.0f},
-                radius, withAlpha(tower->color(), 0.22f), 1.1f, 7.0f);
+                {center.x - auraRadius, center.y - auraRadius,
+                 auraRadius * 2.0f, auraRadius * 2.0f},
+                auraRadius, withAlpha(tower->color(), 0.22f), 1.1f, 7.0f);
         } else if (s.globalAura) {
             renderer.strokeCircle(center, config::kCell * 0.72f,
                                   withAlpha(theme::kGold, 0.26f), 1.0f);
+        }
+
+        // 思政/综测光环内飘着浅浅的书本；综测升级后书页会翻动。
+        const bool bookAura = tower->kind() == TowerKind::Ideology ||
+                              tower->kind() == TowerKind::Comprehensive;
+        if (bookAura) {
+            const bool flip = tower->kind() == TowerKind::Comprehensive;
+            const float iconRadius =
+                (s.globalAura || s.rangeCells <= 0.0f) ? 94.0f
+                                                        : auraRadius * 0.56f;
+            const float alpha = flip ? 0.38f : 0.30f;
+            const std::uint32_t iconColor = liftIconColor(tower->color());
+            for (int i = 0; i < 3; ++i) {
+                const float angle = -2.3f + i * 2.2f + time * 0.18f;
+                const Vec2 at{center.x + std::cos(angle) * iconRadius,
+                              center.y + std::sin(angle) * iconRadius};
+                drawBookIcon(renderer, at, 13.0f + (i == 0 ? 2.0f : 0.0f),
+                             iconColor, alpha, flip, time + i * 0.7f);
+            }
         }
     }
 
@@ -71,6 +198,18 @@ void TowerManager::draw(Renderer& renderer, const Map& map,
         renderer.fillCircle(center, radius, withAlpha(theme::kGreen, 0.045f));
         renderer.strokeCircle(center, radius, withAlpha(theme::kGreen, 0.32f),
                               1.2f);
+        // 减伤圈里画浅色肱二头肌；体测合体后肌肉旁会冒出火焰。
+        const bool flame = tower->kind() == TowerKind::Fitness;
+        const float iconRadius = radius * 0.52f;
+        const std::uint32_t iconColor = liftIconColor(tower->color());
+        for (int i = 0; i < 3; ++i) {
+            const float angle = 0.6f + i * 2.05f - time * 0.12f;
+            const Vec2 at{center.x + std::cos(angle) * iconRadius,
+                          center.y + std::sin(angle) * iconRadius};
+            drawBicepIcon(renderer, at, 15.0f + (i == 1 ? 2.0f : 0.0f),
+                          iconColor, flame ? 0.38f : 0.30f, flame,
+                          time + i * 0.9f);
+        }
     }
 
     // ---------------------------------------------------------------------
@@ -247,20 +386,59 @@ void TowerManager::draw(Renderer& renderer, const Map& map,
         switch (p.kind) {
             case TowerKind::Question:
             case TowerKind::RealQuestion: {
-                const float r = p.kind == TowerKind::RealQuestion ? 4.6f : 3.2f;
-                renderer.fillPolygon(
-                    {{p.pos.x, p.pos.y - r}, {p.pos.x + r, p.pos.y},
-                     {p.pos.x, p.pos.y + r}, {p.pos.x - r, p.pos.y}},
-                    color);
+                // 成堆试卷：题库 3 张，真题 5 张，真题更厚更大。
+                drawPaperStack(renderer, p.pos, color,
+                               p.kind == TowerKind::RealQuestion, time);
                 break;
             }
             case TowerKind::Code:
-            case TowerKind::Program:
+            case TowerKind::Program: {
+                // 代码塔是一对尖括号，程序塔则叠成更复杂的代码块。
                 renderer.fillCircle(p.pos, 2.2f, color);
-                renderer.line({p.pos.x - 5.0f, p.pos.y}, {p.pos.x + 1.0f,
-                                                          p.pos.y},
-                              withAlpha(color, 0.8f), 1.0f);
+                if (p.kind == TowerKind::Program) {
+                    renderer.text(L"</>", {p.pos.x - 13.0f, p.pos.y - 8.0f,
+                                            26.0f, 14.0f},
+                                  7.5f, color, TextAlign::Center,
+                                  TextVAlign::Middle, theme::kFontMono, true);
+                } else {
+                    renderer.line({p.pos.x - 5.0f, p.pos.y - 2.0f},
+                                  {p.pos.x - 1.0f, p.pos.y}, color, 1.2f);
+                    renderer.line({p.pos.x - 1.0f, p.pos.y},
+                                  {p.pos.x - 5.0f, p.pos.y + 2.0f}, color, 1.2f);
+                    renderer.line({p.pos.x + 1.0f, p.pos.y - 2.0f},
+                                  {p.pos.x + 5.0f, p.pos.y}, color, 1.2f);
+                    renderer.line({p.pos.x + 5.0f, p.pos.y},
+                                  {p.pos.x + 1.0f, p.pos.y + 2.0f}, color, 1.2f);
+                }
                 break;
+            }
+            case TowerKind::Translation: {
+                // 翻译塔：一张双语小卡片“A译”，命中时再扩散一圈。
+                const RectF card{p.pos.x - 9.0f, p.pos.y - 6.0f, 18.0f, 12.0f};
+                renderer.fillRoundRect(card, 3.0f, 0xFFFFF8E5);
+                renderer.strokeRoundRect(card, 3.0f, color, 1.0f);
+                renderer.text(L"A译", card, 6.5f, color, TextAlign::Center,
+                              TextVAlign::Middle, theme::kFontSans, true);
+                break;
+            }
+            case TowerKind::Math: {
+                renderer.fillCircle(p.pos, 4.2f, withAlpha(color, 0.16f));
+                renderer.fillCircle(p.pos, 2.6f, color);
+                renderer.text(L"∑", {p.pos.x - 8.0f, p.pos.y - 8.0f, 16.0f,
+                                     16.0f},
+                              8.0f, 0xFFFFF8E5, TextAlign::Center,
+                              TextVAlign::Middle, theme::kFontSerif, true);
+                break;
+            }
+            case TowerKind::English: {
+                renderer.fillCircle(p.pos, 4.0f, withAlpha(color, 0.16f));
+                renderer.fillCircle(p.pos, 2.6f, color);
+                renderer.text(L"A", {p.pos.x - 6.0f, p.pos.y - 8.0f, 12.0f,
+                                     16.0f},
+                              8.0f, 0xFFFFF8E5, TextAlign::Center,
+                              TextVAlign::Middle, theme::kFontSans, true);
+                break;
+            }
             default:
                 renderer.fillCircle(p.pos, 3.2f, color);
                 renderer.fillCircle(p.pos, 1.2f, 0xFFFFF8E5);

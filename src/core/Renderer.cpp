@@ -171,6 +171,14 @@ void Renderer::beginFrame(std::uint32_t clear) {
     graphics_->ScaleTransform(kRenderScale, kRenderScale);
 }
 
+void Renderer::setCameraOffset(const Vec2& offset) {
+    if (!graphics_) return;
+    if (offset.x == 0.0f && offset.y == 0.0f) return;
+    // GDI+ 默认在已有 ScaleTransform 之前叠加平移，平移量使用物理像素。
+    graphics_->TranslateTransform(offset.x * kRenderScale,
+                                  offset.y * kRenderScale);
+}
+
 void Renderer::endFrame(HDC target, int windowW, int windowH) {
     if (!memDC_ || windowW <= 0 || windowH <= 0) return;
 

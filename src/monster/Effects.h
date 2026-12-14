@@ -24,7 +24,9 @@ public:
     // ---- 生成接口 -----------------------------------------------------------
     void floatingText(const Vec2& pos, const std::wstring& text,
                       std::uint32_t color, float size = 14.0f,
-                      float rise = 30.0f);
+                      float rise = 30.0f, float width = 100.0f,
+                      bool effectStyle = false,
+                      const wchar_t* family = nullptr);
     void damageNumber(const Vec2& pos, int amount, bool critical = false);
     void ring(const Vec2& pos, float startRadius, float endRadius,
               std::uint32_t color, float duration = 0.45f, float width = 2.0f);
@@ -34,6 +36,10 @@ public:
               float width = 2.0f, float duration = 0.18f);
     void mergeBurst(const Vec2& pos);
     void impact(const Vec2& pos, std::uint32_t color, float radius = 12.0f);
+    // 学科专属命中表现：公式/代码/英文/试卷，翻译为英汉互译。
+    void subjectImpact(const Vec2& pos, TowerKind kind, std::uint32_t color);
+    // 试卷炸开：题库/真题命中时散落一地；real=true 时纸张更多、更大。
+    void paperBurst(const Vec2& pos, std::uint32_t color, bool real);
     void screenShake(float strength, float duration);
 
     Vec2 shakeOffset(float time) const;
@@ -45,8 +51,23 @@ private:
         std::uint32_t color = 0xFFFFFFFF;
         float size = 14.0f;
         float rise = 30.0f;
+        float width = 100.0f;
+        bool effectStyle = false;
+        const wchar_t* family = nullptr; // nullptr: 按 effectStyle 自动选择
         float life = 1.0f;
         float maxLife = 1.0f;
+    };
+
+    struct Paper {
+        Vec2 pos{};
+        Vec2 vel{};
+        std::uint32_t color = 0xFFFFFFFF;
+        float rotation = 0.0f;
+        float spin = 0.0f;
+        float w = 14.0f;
+        float h = 9.0f;
+        float life = 0.75f;
+        float maxLife = 0.75f;
     };
 
     struct Ring {
@@ -84,6 +105,7 @@ private:
     std::vector<Ring> rings_;
     std::vector<Spark> sparks_;
     std::vector<BeamFx> beams_;
+    std::vector<Paper> papers_;
 
     float shakeStrength_ = 0.0f;
     float shakeLife_ = 0.0f;

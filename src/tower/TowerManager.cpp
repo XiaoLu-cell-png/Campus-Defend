@@ -311,6 +311,32 @@ int TowerManager::nearestTarget(const Tower& tower,
     return bestId;
 }
 
+int TowerManager::priorityTarget(const Tower& tower,
+                                 const MonsterManager& monsters) const {
+    // 题库/真题是全图塔，不受射程限制；优先级只决定“先打谁”。
+    (void)tower;
+    int bestId = -1;
+    int bestRank = -1;
+    float bestHp = -1.0f;
+    float bestProgress = -1.0f;
+    for (const auto& monster : monsters.monsters()) {
+        if (!monster.alive()) continue;
+        const int rank = monster.isBoss() ? 3 : (monster.miniBoss() ? 2 : 1);
+        const float hp = monster.hp() + monster.shield();
+        if (rank > bestRank ||
+            (rank == bestRank &&
+             (hp > bestHp + 0.01f ||
+              (std::abs(hp - bestHp) <= 0.01f &&
+               monster.pathProgress() > bestProgress)))) {
+            bestRank = rank;
+            bestHp = hp;
+            bestProgress = monster.pathProgress();
+            bestId = monster.id();
+        }
+    }
+    return bestId;
+}
+
 std::vector<int> TowerManager::nearestTargets(const Tower& tower,
                                               const MonsterManager& monsters,
                                               int maxCount) const {
@@ -348,9 +374,9 @@ void TowerManager::fire(Tower& tower, MonsterManager& monsters, const Map& map,
     if (!hasEffect) return;
 
     int targetId = -1;
-    // 题库 / 真题：全图自动索敌，永远打离塔最近的怪，不受集火标记影响。
+    // 题库 / 真题：全图自动索敌；优先 BOSS、小 BOSS，再打当前血量最多的怪。
     if (s.globalRange) {
-        targetId = nearestTarget(tower, monsters);
+        targetId = priorityTarget(tower, monsters);
     } else if (state.focusTargetId >= 0) {
         const Monster* focused = monsters.find(state.focusTargetId);
         if (focused && focused->alive()) {
@@ -409,8 +435,9 @@ void TowerManager::fire(Tower& tower, MonsterManager& monsters, const Map& map,
 
     if (tower.kind() == TowerKind::Program) {
         const int stacks = tower.programStacksFor(targetId);
+        // 连续命中同一主目标：每层 +7 伤害，最多 5 层（+35）。
         const float primaryDamage = damageAgainst(
-            *target, s.damage + 10.0f * static_cast<float>(stacks));
+            *target, s.damage + 7.0f * static_cast<float>(stacks));
 
         // 先收集候选目标；但真正的“发数”固定为 programShots。
         // 目标不足时循环回主目标，保证单怪也能打出完整三连发/四连发/五连发/六连发。
@@ -475,6 +502,8 @@ void TowerManager::fireBeam(Tower& tower, int primaryId,
                      first ? 3.0f : 1.6f, 0.24f);
         effects.impact(current->position(), towerColor(tower.kind()),
                        current->radius() * 0.7f);
+        effects.subjectImpact(current->position(), tower.kind(),
+                              towerColor(tower.kind()));
         monsters.damage(current->id(), damage, tower.kind(), critical, effects,
                         state);
 
@@ -695,9 +724,8 @@ void TowerManager::updateProjectiles(float dt, MonsterManager& monsters,
                                      ? p.splashPx * 0.6f
                                      : config::kCell * 0.22f;
             effects.impact(p.pos, towerColor(p.kind), radius);
-            if (p.kind == TowerKind::RealQuestion) {
-                effects.screenShake(2.2f, 0.18f);
-            }
+            // 学科专属命中：公式/代码/英文/试卷散落；试卷会同时触发屏幕震颤。
+            effects.subjectImpact(p.pos, p.kind, towerColor(p.kind));
         } else {
             p.pos += delta / std::max(0.001f, dist) * std::min(step, dist);
         }
