@@ -98,13 +98,13 @@ void Effects::addSpark(const Vec2& pos, std::uint32_t color, float speed) {
     item.pos = pos;
     item.vel = {std::cos(angle) * velocity, std::sin(angle) * velocity};
     item.color = color;
-    item.size = 1.4f + Renderer::noise01(static_cast<int>(pos.x + 3.0f),
+    item.size = 2.4f + Renderer::noise01(static_cast<int>(pos.x + 3.0f),
                                          static_cast<int>(pos.y + 9.0f), 8) *
-                            1.8f;
-    item.life = 0.35f + 0.5f * Renderer::noise01(static_cast<int>(pos.y),
-                                                 static_cast<int>(pos.x), 2);
+                            3.6f;
+    item.life = 0.45f + 0.65f * Renderer::noise01(static_cast<int>(pos.y),
+                                                  static_cast<int>(pos.x), 2);
     item.maxLife = item.life;
-    item.gravity = 65.0f;
+    item.gravity = 85.0f;
     sparks_.push_back(item);
     if (sparks_.size() > 260) sparks_.erase(sparks_.begin());
 }
@@ -179,6 +179,10 @@ void Effects::subjectImpact(const Vec2& pos, TowerKind kind,
 
     switch (kind) {
         case TowerKind::Math: {
+            // 命中反馈：金色冲击环 + 细碎金粉，让每一发都像“算式炸开”。
+            ring(pos, 8.0f, 34.0f, withAlpha(theme::kGoldPale, 0.60f), 0.32f,
+                 1.8f);
+            burst(pos, theme::kGold, 6, 95.0f);
             // 数学弹幕只显示数学符号/公式，不显示“函数、极限”这类汉字名称。
             static const std::vector<std::wstring> pool = {
                 L"f(x)", L"y = f(x)", L"f : A → B",
@@ -193,6 +197,8 @@ void Effects::subjectImpact(const Vec2& pos, TowerKind kind,
             break;
         }
         case TowerKind::Code: {
+            // 命中反馈：青色小冲击环，像一段代码跑通。
+            ring(pos, 5.0f, 24.0f, withAlpha(tint, 0.45f), 0.25f, 1.4f);
             static const std::vector<std::wstring> pool = {
                 L"if (x) { }", L"else { }", L"for (i = 0; i < n; ++i)",
                 L"int a[10];", L"int* p = &x;", L"</>", L"x++", L";"};
@@ -201,6 +207,8 @@ void Effects::subjectImpact(const Vec2& pos, TowerKind kind,
             break;
         }
         case TowerKind::English: {
+            // 命中反馈：冰蓝色扩散环，呼应减速光波。
+            ring(pos, 8.0f, 30.0f, withAlpha(tint, 0.40f), 0.35f, 1.4f);
             // 大学英语四、六级常见词汇，避免过于口语化的小学词汇。
             static const std::vector<std::wstring> pool = {
                 L"abandon", L"academic", L"analysis", L"approach", L"benefit",

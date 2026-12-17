@@ -452,38 +452,81 @@ WaveManager::WavePlan WaveManager::makeEndlessWave(int waveNumber) const {
     }
 
     // 第 1~19 波：混合升级波，难度随波次平滑上升。
+    // 早期波次是缓坡（第 1 波 12 只，逐波加压），第 5 波起出小 BOSS，
+    // 第 6 波起出大 BOSS；第 12 波起大 BOSS 双路齐出。
     const int e = std::max(0, waveNumber - 1);
-    const bool boss = (e % 3 == 2);  // 第 3/6/9/... 波出大 BOSS
-    const int extra = std::min(e, 15);
+    const bool bossWave = (e % 3 == 2) && e >= 5;   // 第 6/9/12/… 波
+    const bool miniWave = (e % 3 == 1) && e >= 4;   // 第 5/8/11/… 波
     const float interval =
-        std::max(0.30f, 0.62f - 0.015f * static_cast<float>(e));
+        std::max(0.32f, 0.62f - 0.015f * static_cast<float>(e));
 
-    // 主路（route 0）
-    plan.groups.push_back({MonsterKind::Procrastinator, 8 + extra, interval,
-                           1.0f, 1.0f, 0});
-    plan.groups.push_back(
-        {MonsterKind::Sleepy, 4 + extra / 2, 1.30f, 1.0f, 1.0f, 0});
-    plan.groups.push_back(
-        {MonsterKind::Forgetful, 4 + extra / 2, 1.20f, 1.0f, 1.0f, 0});
-    if (boss) {
+    // 数量曲线：前 6 波手工缓坡（前两波只走主路），之后按波次平滑增长。
+    struct EarlyCounts {
+        int r0Procrast, r0Sleepy, r0Forget, r1Procrast, r1Forget;
+    };
+    static const EarlyCounts kEarly[6] = {
+        {6, 3, 0, 0, 0},    // 第 1 波：9 只，只走主路，偏教学
+        {6, 3, 3, 0, 0},    // 第 2 波：12 只，失忆怪登场
+        {7, 3, 2, 3, 1},    // 第 3 波：16 只，侧门开启
+        {8, 3, 3, 4, 2},    // 第 4 波：20 只
+        {9, 3, 4, 5, 2},    // 第 5 波：23 只 + 首只小 BOSS
+        {10, 4, 4, 7, 3},   // 第 6 波：28 只 + 首只大 BOSS
+    };
+    int r0Procrast = 0, r0Sleepy = 0, r0Forget = 0;
+    int r1Procrast = 0, r1Forget = 0;
+    if (e < 6) {
+        const auto& c = kEarly[e];
+        r0Procrast = c.r0Procrast;
+        r0Sleepy = c.r0Sleepy;
+        r0Forget = c.r0Forget;
+        r1Procrast = c.r1Procrast;
+        r1Forget = c.r1Forget;
+    } else {
+        const int g = e - 6;
+        r0Procrast = 11 + g;
+        r0Sleepy = 4 + (g + 2) / 3;
+        r0Forget = 4 + (g + 2) / 3;
+        r1Procrast = 9 + g;
+        r1Forget = 4 + (g + 2) / 3;
+    }
+
+    // 主路（route 0）；数量为 0 的组不加入，usedRouteMask 自然只亮启用的入口。
+    if (r0Procrast > 0) {
+        plan.groups.push_back({MonsterKind::Procrastinator, r0Procrast,
+                               interval, 1.0f, 1.0f, 0});
+    }
+    if (r0Sleepy > 0) {
+        plan.groups.push_back(
+            {MonsterKind::Sleepy, r0Sleepy, 1.30f, 1.0f, 1.0f, 0});
+    }
+    if (r0Forget > 0) {
+        plan.groups.push_back(
+            {MonsterKind::Forgetful, r0Forget, 1.20f, 1.0f, 1.0f, 0});
+    }
+    if (bossWave) {
         plan.groups.push_back({MonsterKind::Boss, 1, 4.0f, 1.0f, 1.0f, 0});
     }
 
-    // 小 BOSS：每隔几波在主路出一只，种类按 困/拖/忘 轮换。
-    if (e % 3 == 1) {
+    // 小 BOSS：周期性在主路出一只，种类按 困/拖/忘 轮换。
+    if (miniWave) {
         const MonsterKind kinds[3] = {MonsterKind::Sleepy,
                                       MonsterKind::Procrastinator,
                                       MonsterKind::Forgetful};
         plan.groups.push_back(
-            {kinds[(e / 3) % 3], 1, 2.0f, 1.0f, 1.0f, 0, true});
+            {kinds[((e - 4) / 3) % 3], 1, 2.0f, 1.0f, 1.0f, 0, true});
     }
 
     // 侧路（route 1）
-    plan.groups.push_back({MonsterKind::Procrastinator, 6 + extra, interval,
-                           1.0f, 1.0f, 1});
-    plan.groups.push_back(
-        {MonsterKind::Forgetful, 4 + extra / 2, 1.20f, 1.0f, 1.0f, 1});
-    if (boss) {
+    if (r1Procrast > 0) {
+        plan.groups.push_back({MonsterKind::Procrastinator, r1Procrast,
+                               interval, 1.0f, 1.0f, 1});
+    }
+    if (r1Forget > 0) {
+        plan.groups.push_back(
+            {MonsterKind::Forgetful, r1Forget, 1.20f, 1.0f, 1.0f, 1});
+    }
+    if (bossWave && e >= 11) {
+        // 第 12 波起双路大 BOSS 齐出；第 6、9 波只走主路一只。
         plan.groups.push_back({MonsterKind::Boss, 1, 4.0f, 1.0f, 1.0f, 1});
     }
 

@@ -45,6 +45,8 @@ struct Projectile {
     float slowWaveCells = 0.0f;   // 减速光波半径（格），0=单体
     float stunWaveCells = 0.0f;   // 眩晕光波半径（格），0=单体
     bool critical = false;
+    bool fromSky = false;         // 真题：从天而降的导弹
+    int  level = 1;               // 发射时塔的等级，用于升级变化的弹道
     float life = 0.0f;
     float maxLife = 3.0f;
 };

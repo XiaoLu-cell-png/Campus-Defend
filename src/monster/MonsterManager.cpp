@@ -46,6 +46,12 @@ int MonsterManager::spawn(MonsterKind kind, float hpScale, float speedScale,
     monsters_.emplace_back(id, kind, hpScale * globalHp,
                            speedScale * globalSpeed, route);
 
+    // 前期（第 1 天）出场的大 BOSS 血量下调 2000；第 2 天起恢复正常。
+    if (kind == MonsterKind::Boss && !miniBoss &&
+        level_ <= config::kWavesPerDay) {
+        monsters_.back().reduceMaxHp(config::kEarlyBossHpCut);
+    }
+
     if (miniBoss) {
         monsters_.back().promoteMiniBoss();
     } else if (kind != MonsterKind::Boss && id >= 5 && id % 5 == 0) {
@@ -92,7 +98,7 @@ int MonsterManager::spawnSubstituteBoss(int route) {
     const float globalHp = config::waveHpScale(level_);
     const float globalSpeed = config::waveSpeedScale(level_);
     // 双倍血量（再乘波次成长），击杀后掉落一座高级塔。
-    monsters_.emplace_back(id, MonsterKind::Boss, 2.0f * globalHp,
+    monsters_.emplace_back(id, MonsterKind::Boss, 1.8f * globalHp,
                            globalSpeed, route);
     monsters_.back().setDropTower(true);
     return id;
@@ -250,7 +256,7 @@ void MonsterManager::miniBossAttack(Monster& monster, Map& map,
     effects.floatingText({monster.position().x,
                           monster.position().y - 40.0f},
                          L"冲击", theme::kRedDeep, 13.0f, 24.0f);
-    const int damage = 30 + state.waveNo * 4;
+    const int damage = 36 + state.waveNo * 5;
     towers.damageTowerAt(map, target->cell(), damage, state, effects);
 }
 
@@ -315,7 +321,7 @@ void MonsterManager::bossAttack(Monster& monster, Map& map, GameState& state,
                      withAlpha(theme::kRed, 0.9f), 0.6f, 4.0f);
         effects.screenShake(6.5f, 0.45f);
         state.toast(L"挂科冲击波：周围塔受到范围伤害！", 2.2f);
-        const int waveDamage = 28 + state.waveNo * 5;
+        const int waveDamage = 34 + state.waveNo * 6;
         for (const auto& item : towers.towers()) {
             if (!item || !item->alive()) continue;
             if (distance(monster.position(), item->center(map)) <= 230.0f) {
@@ -353,7 +359,7 @@ void MonsterManager::bossAttack(Monster& monster, Map& map, GameState& state,
                          L"挂科冲击", theme::kRedDeep, 14.0f, 26.0f);
     effects.screenShake(4.5f, 0.35f);
 
-    const int damage = 62 + state.waveNo * 8;
+    const int damage = 70 + state.waveNo * 9;
     towers.damageTowerAt(map, target->cell(), damage, state, effects);
 }
 

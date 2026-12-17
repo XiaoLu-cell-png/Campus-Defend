@@ -116,6 +116,93 @@ void drawBookIcon(Renderer& renderer, Vec2 c, float s, std::uint32_t color,
     renderer.polyline(page, ink, 0.9f, true);
 }
 
+void drawDiamond(Renderer& renderer, Vec2 c, float rx, float ry,
+                 std::uint32_t color) {
+    renderer.fillPolygon({{c.x, c.y - ry},
+                          {c.x + rx, c.y},
+                          {c.x, c.y + ry},
+                          {c.x - rx, c.y}},
+                         color);
+}
+
+void drawStar(Renderer& renderer, Vec2 c, float outer, float inner,
+              int points, float rotation, std::uint32_t color) {
+    std::vector<Vec2> pts;
+    pts.reserve(static_cast<std::size_t>(points * 2));
+    const float step = 3.14159265359f / static_cast<float>(points);
+    for (int i = 0; i < points * 2; ++i) {
+        const float angle = rotation + static_cast<float>(i) * step;
+        const float radius = (i % 2 == 0) ? outer : inner;
+        pts.push_back({c.x + std::cos(angle) * radius,
+                       c.y + std::sin(angle) * radius});
+    }
+    renderer.fillPolygon(pts, color);
+}
+
+// 四角金色包角（L 形折线），Lv.2 起替换/叠加在角上。
+void drawCornerBrackets(Renderer& renderer, const RectF& card, float inset,
+                        float arm, std::uint32_t color, float width) {
+    const float l = card.x + inset;
+    const float t = card.y + inset;
+    const float r = card.right() - inset;
+    const float b = card.bottom() - inset;
+    renderer.polyline({{l + arm, t}, {l, t}, {l, t + arm}}, color, width);
+    renderer.polyline({{r - arm, t}, {r, t}, {r, t + arm}}, color, width);
+    renderer.polyline({{l + arm, b}, {l, b}, {l, b - arm}}, color, width);
+    renderer.polyline({{r - arm, b}, {r, b}, {r, b - arm}}, color, width);
+}
+
+// 王冠：Lv.3 起出现在卡片上沿，Lv.4 更大并带中心宝石。
+void drawCrown(Renderer& renderer, Vec2 baseCenter, float halfW, float height,
+               float pulse, float alpha) {
+    const float x = baseCenter.x;
+    const float y = baseCenter.y;
+    const std::vector<Vec2> crown = {
+        {x - halfW, y},
+        {x - halfW * 1.04f, y - height * 0.60f},
+        {x - halfW * 0.52f, y - height * 0.26f},
+        {x, y - height},
+        {x + halfW * 0.52f, y - height * 0.26f},
+        {x + halfW * 1.04f, y - height * 0.60f},
+        {x + halfW, y}};
+    renderer.fillPolygon(crown, withAlpha(theme::kGoldDeep, alpha));
+    renderer.polyline(crown, withAlpha(theme::kGoldPale, alpha), 1.0f, true);
+    renderer.line({x - halfW, y - 1.2f}, {x + halfW, y - 1.2f},
+                  withAlpha(theme::kGoldPale, alpha), 1.5f);
+    const std::uint32_t tip = withAlpha(theme::kGoldPale, alpha);
+    renderer.fillCircle({x - halfW * 1.04f, y - height * 0.60f}, 1.15f, tip);
+    renderer.fillCircle({x, y - height}, 1.4f + 0.35f * pulse, tip);
+    renderer.fillCircle({x + halfW * 1.04f, y - height * 0.60f}, 1.15f, tip);
+    drawDiamond(renderer, {x, y - height * 0.42f}, 1.5f, 1.9f,
+                withAlpha(theme::kRed, alpha));
+}
+
+// 金翼：Lv.3 三片羽、Lv.4 四片羽，从卡片左右两侧向外展开。
+// 画在卡片之前，羽根被卡片压住。
+void drawTowerWings(Renderer& renderer, const RectF& card, int feathers,
+                    std::uint32_t color, float alpha, float pulse) {
+    const Vec2 c = card.center();
+    const float scale = card.w / 52.0f;
+    for (int side = -1; side <= 1; side += 2) {
+        const float edgeX = side < 0 ? card.x : card.right();
+        for (int i = 0; i < feathers; ++i) {
+            const float t = feathers > 1
+                                ? static_cast<float>(i) /
+                                      static_cast<float>(feathers - 1)
+                                : 0.5f;
+            const float y0 = c.y - 9.0f * scale + t * 18.0f * scale;
+            const float reach = (6.5f - std::fabs(t - 0.35f) * 4.2f) * scale *
+                                (0.9f + 0.1f * pulse);
+            const float droop = (t - 0.3f) * 5.5f * scale;
+            const std::uint32_t col = (i % 2 == 0)
+                                          ? withAlpha(theme::kGoldPale, alpha)
+                                          : withAlpha(color, alpha * 0.95f);
+            renderer.line({edgeX, y0}, {edgeX + side * reach, y0 + droop}, col,
+                          1.6f);
+        }
+    }
+}
+
 void drawPaperStack(Renderer& renderer, Vec2 pos, std::uint32_t color,
                     bool real, float time) {
     const int sheets = real ? 5 : 3;
@@ -244,10 +331,10 @@ void TowerManager::draw(Renderer& renderer, const Map& map,
                 const Vec2 mid = (center + other->center(map)) * 0.5f;
                 renderer.fillRoundRect({mid.x - 22.0f, mid.y - 9.0f, 44.0f,
                                         18.0f},
-                                       6.0f, 0xF23D3422);
+                                       6.0f, 0xF2172740);
                 renderer.text(L"可合体", {mid.x - 22.0f, mid.y - 9.0f, 44.0f,
                                            18.0f},
-                              9.0f, theme::kGoldDeep, TextAlign::Center,
+                              9.0f, theme::kGoldPale, TextAlign::Center,
                               TextVAlign::Middle, theme::kFontSans, true);
             }
         }
@@ -264,44 +351,159 @@ void TowerManager::draw(Renderer& renderer, const Map& map,
         const RectF card = scaledAround(cellRect.inset(6.0f), spawnScale);
         const float pulse = 0.5f + 0.5f * std::sin(time * 2.4f +
                                                    tower->cell().c * 0.7f);
+        const bool merged = tower->isMerged();
+        // 形态等级：基础塔为 0；合体塔随升级 1→4 改变外观形态：
+        //   Lv.1 金框卡 → Lv.2 包角+山纹 → Lv.3 金翼+王冠 → Lv.4 旋转光辉+流光+星辉。
+        const int form = merged
+                             ? std::clamp(tower->level(), 1, Tower::kMaxLevel)
+                             : 0;
+        const Vec2 center = card.center();
+        const std::uint32_t color = tower->color();
+
+        // 卡片背后的形态装饰：先画再被卡片压住，形成从卡后伸出的轮廓。
+        if (form >= 3) {
+            const float haloR = card.w * (form >= 4 ? 0.595f : 0.60f);
+            renderer.strokeCircle(center, haloR,
+                                  withAlpha(color, 0.30f + 0.20f * pulse),
+                                  form >= 4 ? 1.5f : 1.3f);
+            drawTowerWings(renderer, card, form >= 4 ? 4 : 3, color,
+                           0.55f + 0.25f * pulse, pulse);
+        }
+        if (form >= 4) {
+            // 觉醒形态：八道缓慢旋转的光芒，在格子四角处最长。
+            const float rotation = time * 0.55f;
+            const float innerR = card.w * 0.46f;
+            for (int i = 0; i < 8; ++i) {
+                const float angle =
+                    rotation + static_cast<float>(i) * 0.785398f;
+                const Vec2 dir{std::cos(angle), std::sin(angle)};
+                const float maxR =
+                    (cellRect.w * 0.5f - 1.0f) /
+                    std::max(std::fabs(dir.x), std::fabs(dir.y));
+                const float diagonal = std::fabs(std::sin(2.0f * angle));
+                const float outerR =
+                    std::min(maxR, card.w * 0.60f + 7.0f * diagonal);
+                if (outerR <= innerR + 1.0f) continue;
+                const float reach = 0.78f + 0.22f * pulse;
+                const Vec2 tip =
+                    center + dir * (innerR + (outerR - innerR) * reach);
+                const std::uint32_t rayColor =
+                    (i % 2 == 0)
+                        ? withAlpha(theme::kGold, 0.55f + 0.30f * pulse)
+                        : withAlpha(color, 0.55f + 0.25f * pulse);
+                renderer.line(center + dir * innerR, tip, rayColor,
+                              i % 2 == 0 ? 1.9f : 1.4f);
+                renderer.fillCircle(tip, 1.25f,
+                                    withAlpha(theme::kGoldPale, 0.85f));
+            }
+            for (int i = 0; i < 3; ++i) {
+                const float start =
+                    -time * 70.0f + static_cast<float>(i) * 120.0f;
+                renderer.arc(center, card.w * 0.595f, start, 62.0f,
+                             withAlpha(theme::kGoldPale,
+                                       0.40f + 0.25f * pulse),
+                             1.3f);
+            }
+        }
 
         // 阴影与卡片：塔数量多，用单层阴影 + 平铺底色替代 6 层阴影与渐变，
         // 避免每帧 80 个 LinearGradientBrush / 480 次圆角路径填充的开销。
-        renderer.fillRoundRect({card.x + 2.0f, card.y + 3.0f, card.w, card.h},
-                               8.0f, 0x1A000000);
-        renderer.fillRoundRect(card, 8.0f,
-                               mixColor(theme::kCard, tower->color(), 0.06f));
-        renderer.strokeRoundRect(card, 8.0f, withAlpha(tower->color(), 0.85f),
-                                 tower->isMerged() ? 2.2f : 1.6f);
-
-        // 底部学科色带
+        // 学科色光晕：合体塔更亮，并随形态等级增强。
+        if (form >= 4) {
+            renderer.glow(center, card.w * 0.66f, color,
+                          0.35f + 0.20f * pulse);
+        }
+        renderer.glowRoundRect(card, 8.0f,
+                               merged ? 5.6f + 0.7f * (form - 1) : 4.0f,
+                               color,
+                               merged ? 1.05f + 0.12f * (form - 1) : 0.7f);
+        renderer.fillRoundRect({card.x + 2.0f, card.y + 3.5f, card.w, card.h},
+                               8.0f, 0x38000000);
         renderer.fillRoundRect(
-            {card.x + 5.0f, card.bottom() - 7.0f, card.w - 10.0f, 3.0f},
-            1.5f, withAlpha(tower->color(), 0.68f));
+            card, 8.0f,
+            mixColor(theme::kCard, color,
+                     merged ? 0.20f + 0.03f * (form - 1) : 0.20f));
+        // 顶部玻璃高光：一条柔和的亮面，让卡片有体积感。
+        renderer.fillRoundRect({card.x + 2.5f, card.y + 2.5f, card.w - 5.0f,
+                                card.h * 0.42f},
+                               6.0f, 0x12FFFFFF);
+        renderer.strokeRoundRect(
+            card, 8.0f, withAlpha(color, 0.95f),
+            merged ? 2.2f + 0.28f * (form - 1) : 1.8f);
 
-        // 合体塔：双线金框 + 四角小菱形
-        if (tower->isMerged()) {
-            renderer.strokeRoundRect(card.inset(3.0f), 6.0f,
-                                     withAlpha(theme::kGold, 0.72f), 1.0f);
-            const float d = 2.6f;
-            const Vec2 corners[4] = {
-                {card.x + 4.0f, card.y + 4.0f},
-                {card.right() - 4.0f, card.y + 4.0f},
-                {card.x + 4.0f, card.bottom() - 4.0f},
-                {card.right() - 4.0f, card.bottom() - 4.0f}
-            };
-            for (const auto& p : corners) {
+        // 底部学科色带：等级越高越厚，带上的星标数量 = 当前等级。
+        const float bandH = merged ? 3.4f + 0.35f * (form - 1) : 3.4f;
+        const float bandY = card.bottom() - 4.4f - bandH;
+        renderer.fillRoundRect({card.x + 5.0f, bandY, card.w - 10.0f, bandH},
+                               1.7f, withAlpha(color, 0.92f));
+
+        // 合体塔装饰：金框与角饰随等级逐级加码。
+        if (merged) {
+            const float frameInset = form >= 4 ? 2.6f : 3.0f;
+            renderer.strokeRoundRect(
+                card.inset(frameInset), 6.0f, withAlpha(theme::kGold, 0.9f),
+                form >= 3 ? 1.5f : (form == 2 ? 1.3f : 1.1f));
+            if (form >= 2) {
+                drawCornerBrackets(renderer, card, 4.6f, 6.0f,
+                                   withAlpha(theme::kGoldPale, 0.9f), 1.5f);
+            }
+            if (form == 2) {
+                // 强化形态：卡片上沿多一枚山形纹章。
+                const float cx = center.x;
+                const float ty = card.y + 0.5f;
+                renderer.polyline({{cx - 5.0f, ty + 3.0f}, {cx, ty - 2.0f},
+                                   {cx + 5.0f, ty + 3.0f}},
+                                  withAlpha(theme::kGoldPale, 0.95f), 1.5f);
+                drawDiamond(renderer, {cx, ty - 2.6f}, 1.9f, 2.3f,
+                            theme::kGoldPale);
+            }
+            if (form == 1 || form == 3 || form == 4) {
+                const float d = form >= 4 ? 3.6f : (form == 3 ? 3.2f : 2.8f);
+                const float inset = form >= 4 ? 4.4f : 4.0f;
+                const Vec2 corners[4] = {
+                    {card.x + inset, card.y + inset},
+                    {card.right() - inset, card.y + inset},
+                    {card.x + inset, card.bottom() - inset},
+                    {card.right() - inset, card.bottom() - inset}};
+                for (const auto& p : corners) {
+                    drawDiamond(renderer, p, d, d, theme::kGoldPale);
+                    if (form >= 3) {
+                        drawDiamond(renderer, p, d * 0.42f, d * 0.42f,
+                                    withAlpha(theme::kRed, 0.9f));
+                    }
+                }
+            }
+            if (form >= 3) {
+                // 精英 / 觉醒形态：卡片上沿戴一顶王冠。
+                drawCrown(renderer, {center.x, card.y + (form >= 4 ? 2.6f : 2.0f)},
+                          form >= 4 ? 11.5f : 9.5f,
+                          form >= 4 ? 9.0f : 8.0f, pulse, 0.95f);
+            }
+            if (form >= 4) {
+                // 觉醒形态：扫过卡面的流光。
+                const float sweep =
+                    std::fmod(time * 0.55f + tower->cell().c * 0.17f +
+                                  tower->cell().r * 0.11f,
+                              1.6f) /
+                    1.6f;
+                const float bandX =
+                    card.x - 12.0f + (card.w + 26.0f) * sweep;
+                renderer.pushClip(card);
                 renderer.fillPolygon(
-                    {{p.x, p.y - d}, {p.x + d, p.y}, {p.x, p.y + d},
-                     {p.x - d, p.y}},
-                    theme::kGold);
+                    {{bandX, card.bottom()},
+                     {bandX + 9.0f, card.bottom()},
+                     {bandX + 21.0f, card.y},
+                     {bandX + 12.0f, card.y}},
+                    0x24FFFFFF);
+                renderer.popClip();
             }
         }
 
         // 选中描边
         if (state.selectedCell == tower->cell()) {
+            renderer.glowRoundRect(card, 8.0f, 5.0f, theme::kGold, 0.9f);
             renderer.strokeRoundRect(card.expanded(2.0f), 9.0f,
-                                     withAlpha(theme::kGoldDeep, 0.9f), 2.0f);
+                                     withAlpha(theme::kGoldPale, 0.95f), 2.2f);
         }
 
         // 攻击反馈：向外扩散的小环
@@ -313,25 +515,57 @@ void TowerManager::draw(Renderer& renderer, const Map& map,
                                   1.3f);
         }
 
-        // 字
+        // 底部色带上的等级星：Lv.1~Lv.4 对应 1~4 颗。
+        if (merged) {
+            const float spacing = 6.2f;
+            const float startX = center.x - spacing * (form - 1) * 0.5f;
+            const float starY = bandY + bandH * 0.5f;
+            for (int i = 0; i < form; ++i) {
+                drawStar(renderer, {startX + i * spacing, starY}, 2.7f, 1.1f,
+                         4, 0.0f, withAlpha(theme::kGoldPale, 0.95f));
+            }
+        }
+
+        // 字：等级越高字形略大，Lv.2 起背后托一团学科色柔光。
         const std::wstring glyph = tower->glyph();
-        const float glyphSize = glyph.size() >= 2 ? 18.0f : 24.0f;
+        float glyphSize = glyph.size() >= 2 ? 18.0f : 24.0f;
+        if (merged && form >= 3) glyphSize += (form >= 4 ? 2.0f : 1.0f);
+        if (merged && form >= 2) {
+            const float glowR = form >= 4 ? 17.0f : (form == 3 ? 16.0f : 15.0f);
+            renderer.fillCircle(center, glowR,
+                                withAlpha(color, 0.10f + 0.035f * (form - 2)));
+        }
         renderer.text(glyph, {card.x, card.y - 1.0f, card.w, card.h - 3.0f},
-                      glyphSize, contrastInk(tower->color()), TextAlign::Center,
+                      glyphSize, contrastInk(color), TextAlign::Center,
                       TextVAlign::Middle, theme::kFontSerif, true);
 
-        // 合体塔的微光
-        if (tower->isMerged()) {
+        // 合体塔的微光：Lv.1 右上角光点；Lv.4 三颗环绕星辉。
+        if (form == 1) {
             renderer.fillCircle(
-                {card.right() - 8.0f, card.y + 8.0f}, 2.0f,
-                withAlpha(theme::kGold, 0.55f + 0.35f * pulse));
+                {card.right() - 8.0f, card.y + 8.0f}, 4.5f,
+                withAlpha(theme::kGold, 0.20f + 0.16f * pulse));
+            renderer.fillCircle(
+                {card.right() - 8.0f, card.y + 8.0f}, 2.2f,
+                withAlpha(theme::kGoldPale, 0.75f + 0.25f * pulse));
+        } else if (form >= 4) {
+            for (int i = 0; i < 3; ++i) {
+                const float angle = time * (0.9f + 0.25f * i) +
+                                    static_cast<float>(i) * 2.0944f;
+                const float r = card.w * (0.58f + 0.03f * i);
+                const Vec2 p{center.x + std::cos(angle) * r,
+                             center.y + std::sin(angle) * r};
+                const float twinkle =
+                    0.5f + 0.5f * std::sin(time * 5.0f + i * 1.9f);
+                drawStar(renderer, p, 2.8f + 1.2f * twinkle, 1.1f, 4, angle,
+                         withAlpha(theme::kGoldPale, 0.55f + 0.4f * twinkle));
+            }
         }
 
         // 血条（只有受伤才显示，避免 80 根血条糊满地图）
         if (tower->hp() < tower->maxHp()) {
-            const RectF bar{card.x + 4.0f, card.bottom() - 11.0f,
-                            card.w - 8.0f, 3.4f};
-            renderer.fillRoundRect(bar, 1.7f, 0x33000000);
+            const RectF bar{card.x + 4.0f, card.bottom() - 11.5f,
+                            card.w - 8.0f, 3.6f};
+            renderer.fillRoundRect(bar, 1.8f, 0x66000000);
             renderer.fillRoundRect(
                 {bar.x, bar.y, bar.w * std::clamp(tower->hpRatio(), 0.0f, 1.0f),
                  bar.h},
@@ -348,12 +582,16 @@ void TowerManager::draw(Renderer& renderer, const Map& map,
 
         // 护盾：淡绿色气泡环 + 左上角数值。
         if (tower->shield() > 0) {
+            renderer.glow(card.center(), card.w * 0.5f + 8.0f, theme::kGreen,
+                          0.8f);
             renderer.strokeCircle(card.center(), card.w * 0.5f + 3.0f,
-                                  withAlpha(theme::kGreen, 0.55f), 1.4f);
+                                  withAlpha(theme::kGreen, 0.85f), 1.8f);
             const RectF sh{card.x + 4.0f, card.y + 4.0f, 22.0f, 11.0f};
-            renderer.fillRoundRect(sh, 3.0f, 0xE6323A44);
+            renderer.fillRoundRect(sh, 3.0f, 0xE61C2C44);
+            renderer.strokeRoundRect(sh, 3.0f, withAlpha(theme::kGreen, 0.6f),
+                                     0.8f);
             renderer.text(std::to_wstring(tower->shield()), sh, 7.0f,
-                          theme::kGreen, TextAlign::Center, TextVAlign::Middle,
+                          0xFFA8ECBC, TextAlign::Center, TextVAlign::Middle,
                           theme::kFontMono, true);
         }
 
@@ -362,7 +600,7 @@ void TowerManager::draw(Renderer& renderer, const Map& map,
             renderer.fillRoundRect(card, 8.0f, 0x16305F8A);
             const RectF badge{card.right() - 17.0f, card.y - 4.0f, 16.0f,
                               16.0f};
-            renderer.fillCircle({badge.cx(), badge.cy()}, 8.0f, 0xE6323A44);
+            renderer.fillCircle({badge.cx(), badge.cy()}, 8.0f, 0xE61C2C44);
             renderer.strokeCircle({badge.cx(), badge.cy()}, 8.0f,
                                   withAlpha(theme::kBlue, 0.85f), 1.0f);
             renderer.text(L"困", badge, 8.0f, theme::kBlue, TextAlign::Center,
@@ -376,72 +614,278 @@ void TowerManager::draw(Renderer& renderer, const Map& map,
     for (const auto& p : projectiles_) {
         if (!p.active) continue;
         const std::uint32_t color = towerColor(p.kind);
+        const float scale = 1.0f + 0.14f * (p.level - 1);  // 升级放大弹道
         const Vec2 dir = (p.pos - p.prev);
         const float speed = dir.length();
-        if (speed > 0.1f) {
-            renderer.line(p.prev, p.pos, withAlpha(color, 0.30f), 3.0f);
-            renderer.line(p.prev, p.pos, withAlpha(color, 0.75f), 1.2f);
+
+        const Vec2 dirN = speed > 0.01f ? ((p.pos - p.prev) / speed)
+                                        : Vec2{1.0f, 0.0f};
+
+        if (p.fromSky) {
+            // 真题导弹：流星式坠落 —— 大气光晕 + 多层尾焰 + 烟尘余烬 + 尾翼弹体。
+            const float len = 26.0f * scale;
+            const float wid = 7.5f * scale;
+            const float tailY = p.pos.y - len * 0.5f;
+            const float flick = 0.7f + 0.3f * std::sin(time * 32.0f + p.pos.x);
+            renderer.fillCircle(p.pos, (16.0f + 3.0f * flick) * scale,
+                                withAlpha(color, 0.10f + 0.05f * flick));
+            renderer.fillCircle(p.pos, 9.0f * scale, withAlpha(color, 0.22f));
+            // 尾焰：外焰橙红 → 中焰亮橙 → 亮芯近白（在上方，导弹向下坠落）
+            renderer.fillPolygon(
+                {{p.pos.x - 4.2f * scale, tailY},
+                 {p.pos.x + 4.2f * scale, tailY},
+                 {p.pos.x, tailY - (22.0f + 4.0f * flick) * scale}},
+                withAlpha(0xFFFF7A30, 0.85f));
+            renderer.fillPolygon(
+                {{p.pos.x - 2.6f * scale, tailY},
+                 {p.pos.x + 2.6f * scale, tailY},
+                 {p.pos.x, tailY - (15.0f + 3.0f * flick) * scale}},
+                0xFFFFB050);
+            renderer.fillPolygon(
+                {{p.pos.x - 1.3f * scale, tailY},
+                 {p.pos.x + 1.3f * scale, tailY},
+                 {p.pos.x, tailY - (9.0f + 2.0f * flick) * scale}},
+                0xFFFFF3D0);
+            // 一路掉落的烟尘余烬
+            for (int i = 1; i <= 4; ++i) {
+                const float f = static_cast<float>(i) / 4.0f;
+                const float ember =
+                    std::sin(time * 26.0f + i * 2.1f + p.pos.y * 0.06f) * 2.2f *
+                    scale;
+                renderer.fillCircle(
+                    {p.pos.x + ember,
+                     tailY - (12.0f + i * 14.0f) * f * scale},
+                    (3.4f - f * 2.2f) * scale,
+                    withAlpha(0xFFFFB868, 0.42f * (1.0f - f * 0.7f)));
+            }
+            // 尾翼
+            renderer.fillPolygon({{p.pos.x - wid * 0.5f, tailY},
+                                  {p.pos.x - wid, tailY + 9.0f * scale},
+                                  {p.pos.x - wid * 0.5f, tailY + 9.0f * scale}},
+                                 color);
+            renderer.fillPolygon({{p.pos.x + wid * 0.5f, tailY},
+                                  {p.pos.x + wid, tailY + 9.0f * scale},
+                                  {p.pos.x + wid * 0.5f, tailY + 9.0f * scale}},
+                                 color);
+            // 弹体 + 竖向高光
+            renderer.fillRoundRect({p.pos.x - wid * 0.5f, p.pos.y - len * 0.5f,
+                                    wid, len},
+                                   4.0f * scale, color);
+            renderer.fillRoundRect({p.pos.x - wid * 0.16f,
+                                    p.pos.y - len * 0.36f, wid * 0.32f,
+                                    len * 0.60f},
+                                   1.5f * scale, 0x70FFFFFF);
+            // 弹头亮芯（朝下）
+            renderer.fillCircle({p.pos.x, p.pos.y + len * 0.5f}, wid * 0.62f,
+                                color);
+            renderer.fillCircle({p.pos.x, p.pos.y + len * 0.5f}, wid * 0.40f,
+                                0xFFFFF3D0);
+            // 临空冲击环：越接近目标越亮
+            const float ap = 0.5f + 0.5f * std::sin(time * 18.0f);
+            renderer.strokeCircle(p.pos, (12.0f + 3.0f * ap) * scale,
+                                  withAlpha(0xFFFFE0A0, 0.35f + 0.25f * ap),
+                                  1.4f);
+            continue;
+        }
+
+        // 各塔专属拖尾（高数塔在下方 case 内单独绘制彗星尾）。
+        if (speed > 0.1f && p.kind != TowerKind::Math) {
+            switch (p.kind) {
+                case TowerKind::Code:
+                case TowerKind::Program: {
+                    // 代码弹：青蓝数码尾迹 + 方块残影。
+                    const float trailLen =
+                        (p.kind == TowerKind::Program ? 26.0f : 20.0f) * scale;
+                    renderer.line(p.pos - dirN * trailLen, p.pos,
+                                  withAlpha(color, 0.12f), 4.6f * scale);
+                    renderer.line(p.pos - dirN * trailLen * 0.6f, p.pos,
+                                  withAlpha(color, 0.45f), 1.8f * scale);
+                    for (int i = 1; i <= 3; ++i) {
+                        const float f = static_cast<float>(i) / 3.0f;
+                        const Vec2 sp = p.pos - dirN * trailLen * f;
+                        const float s = (2.4f - f * 1.2f) * scale;
+                        renderer.fillRect(
+                            {sp.x - s * 0.5f, sp.y - s * 0.5f, s, s},
+                            withAlpha(color, 0.30f * (1.0f - f * 0.65f)));
+                    }
+                    break;
+                }
+                case TowerKind::English: {
+                    // 英语弹：粉色丝带尾迹。
+                    const float trailLen = 26.0f * scale;
+                    renderer.line(p.pos - dirN * trailLen, p.pos,
+                                  withAlpha(color, 0.14f), 6.0f * scale);
+                    renderer.line(p.pos - dirN * trailLen * 0.65f, p.pos,
+                                  withAlpha(color, 0.42f), 2.6f * scale);
+                    renderer.line(p.pos - dirN * trailLen * 0.35f, p.pos,
+                                  withAlpha(0xFFFFD9EA, 0.7f), 1.2f * scale);
+                    break;
+                }
+                case TowerKind::Translation: {
+                    // 翻译弹：玫瑰紫柔光带。
+                    const float trailLen = 24.0f * scale;
+                    renderer.line(p.pos - dirN * trailLen, p.pos,
+                                  withAlpha(color, 0.16f), 7.0f * scale);
+                    renderer.line(p.pos - dirN * trailLen * 0.55f, p.pos,
+                                  withAlpha(color, 0.38f), 3.0f * scale);
+                    break;
+                }
+                case TowerKind::Question: {
+                    // 试卷弹：暖金纸带。
+                    const float trailLen = 22.0f * scale;
+                    renderer.line(p.pos - dirN * trailLen, p.pos,
+                                  withAlpha(color, 0.16f), 6.0f * scale);
+                    renderer.line(p.pos - dirN * trailLen * 0.5f, p.pos,
+                                  withAlpha(theme::kGoldPale, 0.45f), 2.0f * scale);
+                    break;
+                }
+                default: {
+                    renderer.line(p.prev, p.pos, withAlpha(color, 0.30f), 3.0f);
+                    renderer.line(p.prev, p.pos, withAlpha(color, 0.75f), 1.2f);
+                    break;
+                }
+            }
         }
 
         switch (p.kind) {
-            case TowerKind::Question:
-            case TowerKind::RealQuestion: {
-                // 成堆试卷：题库 3 张，真题 5 张，真题更厚更大。
-                drawPaperStack(renderer, p.pos, color,
-                               p.kind == TowerKind::RealQuestion, time);
+            case TowerKind::Question: {
+                // 飞行的试卷：暖金光晕 + 试卷堆 + 两颗闪烁纸屑星。
+                renderer.glow(p.pos, 20.0f * scale, color, 0.55f);
+                drawPaperStack(renderer, p.pos, color, false, time);
+                const float tw = 0.5f + 0.5f * std::sin(time * 16.0f + p.pos.x);
+                renderer.fillCircle({p.pos.x - 10.0f * scale, p.pos.y - 8.0f * scale},
+                                    1.6f, withAlpha(0xFFFBE7B8, 0.4f + 0.4f * tw));
+                renderer.fillCircle({p.pos.x + 11.0f * scale, p.pos.y + 6.0f * scale},
+                                    1.2f,
+                                    withAlpha(0xFFFBE7B8, 0.3f + 0.4f * (1.0f - tw)));
                 break;
             }
-            case TowerKind::Code:
+            case TowerKind::RealQuestion:
+                break;  // 已由 fromSky 导弹处理
+            case TowerKind::Code: {
+                // 代码弹：青色光点 + 发光尖括号。
+                renderer.fillCircle(p.pos, 6.5f * scale, withAlpha(color, 0.16f));
+                renderer.fillCircle(p.pos, 3.4f * scale, color);
+                renderer.fillCircle(p.pos, 2.0f * scale, 0xFFE6FFFC);
+                const std::uint32_t ink = mixColor(color, 0xFFFFFFFF, 0.45f);
+                renderer.line({p.pos.x - 6.5f * scale, p.pos.y - 2.6f},
+                              {p.pos.x - 2.0f, p.pos.y}, ink, 1.5f);
+                renderer.line({p.pos.x - 2.0f, p.pos.y},
+                              {p.pos.x - 6.5f * scale, p.pos.y + 2.6f}, ink, 1.5f);
+                renderer.line({p.pos.x + 1.2f, p.pos.y - 2.6f},
+                              {p.pos.x + 5.7f * scale, p.pos.y}, ink, 1.5f);
+                renderer.line({p.pos.x + 5.7f * scale, p.pos.y},
+                              {p.pos.x + 1.2f, p.pos.y + 2.6f}, ink, 1.5f);
+                break;
+            }
             case TowerKind::Program: {
-                // 代码塔是一对尖括号，程序塔则叠成更复杂的代码块。
-                renderer.fillCircle(p.pos, 2.2f, color);
-                if (p.kind == TowerKind::Program) {
-                    renderer.text(L"</>", {p.pos.x - 13.0f, p.pos.y - 8.0f,
-                                            26.0f, 14.0f},
-                                  7.5f, color, TextAlign::Center,
-                                  TextVAlign::Middle, theme::kFontMono, true);
-                } else {
-                    renderer.line({p.pos.x - 5.0f, p.pos.y - 2.0f},
-                                  {p.pos.x - 1.0f, p.pos.y}, color, 1.2f);
-                    renderer.line({p.pos.x - 1.0f, p.pos.y},
-                                  {p.pos.x - 5.0f, p.pos.y + 2.0f}, color, 1.2f);
-                    renderer.line({p.pos.x + 1.0f, p.pos.y - 2.0f},
-                                  {p.pos.x + 5.0f, p.pos.y}, color, 1.2f);
-                    renderer.line({p.pos.x + 5.0f, p.pos.y},
-                                  {p.pos.x + 1.0f, p.pos.y + 2.0f}, color, 1.2f);
-                }
+                // 程序弹：高速青色光丸 + 白炽核心 + 十字小星芒。
+                const float tw =
+                    0.5f + 0.5f * std::sin(time * 24.0f + p.pos.x * 0.1f);
+                renderer.fillCircle(p.pos, (7.0f + 1.0f * tw) * scale,
+                                    withAlpha(color, 0.14f));
+                renderer.fillCircle(p.pos, 3.6f * scale, color);
+                renderer.fillCircle(p.pos, 2.2f * scale, 0xFFEAFFFD);
+                renderer.line({p.pos.x - 5.4f * scale, p.pos.y},
+                              {p.pos.x + 5.4f * scale, p.pos.y},
+                              withAlpha(0xFFE0FFFB, 0.55f), 1.0f);
+                renderer.line({p.pos.x, p.pos.y - 5.4f * scale},
+                              {p.pos.x, p.pos.y + 5.4f * scale},
+                              withAlpha(0xFFE0FFFB, 0.55f), 1.0f);
                 break;
             }
             case TowerKind::Translation: {
-                // 翻译塔：一张双语小卡片“A译”，命中时再扩散一圈。
-                const RectF card{p.pos.x - 9.0f, p.pos.y - 6.0f, 18.0f, 12.0f};
-                renderer.fillRoundRect(card, 3.0f, 0xFFFFF8E5);
-                renderer.strokeRoundRect(card, 3.0f, color, 1.0f);
-                renderer.text(L"A译", card, 6.5f, color, TextAlign::Center,
+                // 翻译卡：柔光 + 两张渐隐残影 + 暖白字卡。
+                renderer.glow(p.pos, 18.0f * scale, color, 0.5f);
+                for (int i = 2; i >= 1; --i) {
+                    const Vec2 ghost = p.pos - dirN * (i * 7.0f * scale);
+                    const RectF gcard{ghost.x - 9.0f * scale,
+                                      ghost.y - 6.0f * scale, 18.0f * scale,
+                                      12.0f * scale};
+                    renderer.fillRoundRect(gcard, 3.0f,
+                                           withAlpha(color, 0.16f / i));
+                }
+                const RectF card{p.pos.x - 9.5f * scale, p.pos.y - 6.6f * scale,
+                                 19.0f * scale, 13.2f * scale};
+                renderer.fillRoundRect(card, 3.2f, 0xFFFFF8E5);
+                renderer.strokeRoundRect(card, 3.2f, color, 1.3f);
+                renderer.text(L"A译", card, 7.0f, color, TextAlign::Center,
                               TextVAlign::Middle, theme::kFontSans, true);
                 break;
             }
             case TowerKind::Math: {
-                renderer.fillCircle(p.pos, 4.2f, withAlpha(color, 0.16f));
-                renderer.fillCircle(p.pos, 2.6f, color);
-                renderer.text(L"∑", {p.pos.x - 8.0f, p.pos.y - 8.0f, 16.0f,
-                                     16.0f},
-                              8.0f, 0xFFFFF8E5, TextAlign::Center,
+                // 高数塔弹道：金色彗星 —— 长拖尾 + 残影光点 + 呼吸光晕 + 四向星芒 + ∑ 亮芯。
+                const Vec2 dir = speed > 0.01f ? ((p.pos - p.prev) / speed)
+                                               : Vec2{1.0f, 0.0f};
+                const float trailLen = 40.0f * scale;
+                const Vec2 tail = p.pos - dir * trailLen;
+
+                // 拖尾：由宽到窄三层，外层柔光、内层亮金。
+                renderer.line(tail, p.pos, withAlpha(color, 0.10f), 10.0f * scale);
+                renderer.line(p.pos - dir * trailLen * 0.72f, p.pos,
+                              withAlpha(color, 0.26f), 5.2f * scale);
+                renderer.line(p.pos - dir * trailLen * 0.42f, p.pos,
+                              withAlpha(theme::kGoldPale, 0.62f),
+                              2.0f * scale);
+
+                // 拖尾上散落的金色残影光点。
+                for (int i = 0; i < 4; ++i) {
+                    const float f = static_cast<float>(i + 1) / 4.0f;
+                    const float wobble = std::sin(time * 18.0f + i * 1.7f +
+                                                  p.pos.x * 0.05f) *
+                                         1.6f * scale;
+                    const Vec2 sp = p.pos - dir * (trailLen * f) +
+                                    Vec2{-dir.y, dir.x} * wobble;
+                    renderer.fillCircle(sp, (3.2f - f * 1.9f) * scale,
+                                        withAlpha(color, 0.34f * (1.0f - f * 0.75f)));
+                }
+
+                // 呼吸光晕。
+                const float pulse =
+                    0.5f + 0.5f * std::sin(time * 14.0f + p.pos.x * 0.07f);
+                renderer.fillCircle(p.pos, (10.5f + 1.5f * pulse) * scale,
+                                    withAlpha(color, 0.12f + 0.05f * pulse));
+                renderer.fillCircle(p.pos, 6.2f * scale, withAlpha(color, 0.30f));
+
+                // 四向星芒（随呼吸伸缩，略旋转）。
+                const float rot = time * 2.2f;
+                const float rOut = (8.0f + 1.4f * pulse) * scale;
+                const float rIn = 2.6f * scale;
+                for (int i = 0; i < 4; ++i) {
+                    const float a = rot + static_cast<float>(i) * 1.5707963f;
+                    const Vec2 d{std::cos(a), std::sin(a)};
+                    renderer.line(p.pos + d * rIn, p.pos + d * rOut,
+                                  withAlpha(theme::kGoldPale, 0.85f),
+                                  i % 2 == 0 ? 1.4f : 1.0f);
+                }
+
+                // 亮芯 + ∑ 字符（深色字压亮金芯，远看也清晰）。
+                renderer.fillCircle(p.pos, 4.8f * scale, color);
+                renderer.fillCircle(p.pos, 3.4f * scale, 0xFFFBE7B8);
+                renderer.text(L"∑",
+                              {p.pos.x - 8.0f, p.pos.y - 8.0f, 16.0f, 16.0f},
+                              8.5f * scale, 0xFF3A2608, TextAlign::Center,
                               TextVAlign::Middle, theme::kFontSerif, true);
                 break;
             }
             case TowerKind::English: {
-                renderer.fillCircle(p.pos, 4.0f, withAlpha(color, 0.16f));
-                renderer.fillCircle(p.pos, 2.6f, color);
-                renderer.text(L"A", {p.pos.x - 6.0f, p.pos.y - 8.0f, 12.0f,
+                // 英语弹：玫瑰粉呼吸光晕 + 白芯 + 深色 "A" 字。
+                const float pulse =
+                    0.5f + 0.5f * std::sin(time * 12.0f + p.pos.x * 0.08f);
+                renderer.fillCircle(p.pos, (8.5f + 1.5f * pulse) * scale,
+                                    withAlpha(color, 0.14f));
+                renderer.fillCircle(p.pos, 5.0f * scale, withAlpha(color, 0.35f));
+                renderer.fillCircle(p.pos, 3.2f * scale, color);
+                renderer.fillCircle(p.pos, 2.2f * scale, 0xFFFFEAF3);
+                renderer.text(L"A", {p.pos.x - 7.0f, p.pos.y - 8.0f, 14.0f,
                                      16.0f},
-                              8.0f, 0xFFFFF8E5, TextAlign::Center,
+                              8.5f, 0xFF7A2148, TextAlign::Center,
                               TextVAlign::Middle, theme::kFontSans, true);
                 break;
             }
             default:
-                renderer.fillCircle(p.pos, 3.2f, color);
-                renderer.fillCircle(p.pos, 1.2f, 0xFFFFF8E5);
+                renderer.fillCircle(p.pos, 3.2f * scale, color);
+                renderer.fillCircle(p.pos, 1.2f * scale, 0xFFFFF8E5);
                 break;
         }
     }
@@ -486,7 +930,7 @@ void TowerManager::drawGhost(Renderer& renderer, const Map& map,
     const std::wstring costText = std::to_wstring(towerCost(kind));
     const RectF costBox{card.cx() - 22.0f, card.bottom() + 2.0f, 44.0f, 15.0f};
     renderer.fillRoundRect(costBox, 5.0f,
-                           valid ? 0xE6323A44 : 0xE6462825);
+                           valid ? 0xE61C2C44 : 0xE641221F);
     renderer.text(costText, costBox, 9.0f,
                   valid ? theme::kGoldDeep : theme::kRedDeep, TextAlign::Center,
                   TextVAlign::Middle, theme::kFontMono, true);
@@ -510,11 +954,11 @@ void TowerManager::drawGhost(Renderer& renderer, const Map& map,
                               4.0f);
                 renderer.fillRoundRect({center.x - 24.0f, center.y - 38.0f,
                                         48.0f, 17.0f},
-                                       5.0f, 0xF23D3422);
+                                       5.0f, 0xF2172740);
                 renderer.text(L"放此可合体",
                               {center.x - 24.0f, center.y - 38.0f, 48.0f,
                                17.0f},
-                              8.0f, theme::kGoldDeep, TextAlign::Center,
+                              8.0f, theme::kGoldPale, TextAlign::Center,
                               TextVAlign::Middle, theme::kFontSans, true);
             }
         }

@@ -37,6 +37,8 @@ inline constexpr float kBetweenPrep   = 6.0f;
 
 // 无尽模式：一天 = 10 波，昼夜按天循环。
 inline constexpr int   kWavesPerDay   = 10;
+// 大 BOSS 前期（第 1 天，10 波以内）血量下调 2000，减轻开局压力。
+inline constexpr float kEarlyBossHpCut = 2000.0f;
 inline constexpr float kEventChance   = 0.35f;  // 每波开始触发随机事件的概率
 // 提前开波奖励 = kSkipBase + 剩余准备秒数 × kSkipPerSec（越早开波越划算）。
 inline constexpr int   kSkipBase      = 12;
@@ -50,7 +52,7 @@ inline constexpr int   kEndCount      = 2;
 // 怪物随波次“全面升级”：每一波全体怪物的血量 / 移速按此系数成长。
 // 与波次表里的单组缩放相乘，构成完整的难度曲线。
 inline float waveHpScale(int wave) {
-    return 1.0f + 0.22f * static_cast<float>(wave - 1);
+    return 1.0f + 0.25f * static_cast<float>(wave - 1);
 }
 inline float waveSpeedScale(int wave) {
     return 1.0f + 0.045f * static_cast<float>(wave - 1);

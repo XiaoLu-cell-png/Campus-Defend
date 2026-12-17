@@ -27,13 +27,13 @@ std::array<MonsterStats, kMonsterCount> buildMonsters() {
         s.name = L"拖延怪";
         s.tag = L"数量多 · 中等速度";
         s.description = L"“再玩五分钟。”——然后天就亮了。数量最多，容易堆在拐角。";
-        s.hp = 80.0f;
-        s.speed = 52.0f;
-        s.leakDamage = 6;
+        s.hp = 85.0f;
+        s.speed = 54.0f;
+        s.leakDamage = 7;
         s.bounty = 5;
         s.radius = 15.0f;
-        s.color = 0xFFA97649;
-        s.wash = 0xFFF5E8D6;
+        s.color = 0xFFE8A152;
+        s.wash = 0xFFFBF0DE;
     }
 
     {
@@ -43,14 +43,14 @@ std::array<MonsterStats, kMonsterCount> buildMonsters() {
         s.name = L"瞌睡怪";
         s.tag = L"血厚 · 拖慢塔攻速";
         s.description = L"血厚，移动正常，但靠近它会拖慢周围塔的攻速。用高数塔点它，克制伤害 +35%。";
-        s.hp = 200.0f;
+        s.hp = 210.0f;
         s.speed = 48.0f;
-        s.leakDamage = 10;
+        s.leakDamage = 11;
         s.bounty = 9;
         s.radius = 18.0f;
         s.slowResist = 0.10f;
-        s.color = 0xFF8879A6;
-        s.wash = 0xFFEEE8F6;
+        s.color = 0xFF9B7BF0;
+        s.wash = 0xFFEFE9FC;
     }
 
     {
@@ -60,15 +60,15 @@ std::array<MonsterStats, kMonsterCount> buildMonsters() {
         s.name = L"失忆怪";
         s.tag = L"净化光环 · 克控制";
         s.description = L"自身免疫减速与眩晕，每 2.8 秒放出净化光环，清空周围所有怪的 debuff。别只靠英语塔。";
-        s.hp = 135.0f;
-        s.speed = 45.0f;
-        s.leakDamage = 8;
+        s.hp = 150.0f;
+        s.speed = 46.0f;
+        s.leakDamage = 9;
         s.bounty = 8;
         s.radius = 16.0f;
         s.slowResist = 1.0f;   // 免疫英语系的减速
         s.stunResist = 1.0f;   // 免疫英语系的眩晕
-        s.color = 0xFF66879C;
-        s.wash = 0xFFE5EFF4;
+        s.color = 0xFF5FB3E8;
+        s.wash = 0xFFE4F2FB;
     }
 
     {
@@ -78,14 +78,14 @@ std::array<MonsterStats, kMonsterCount> buildMonsters() {
         s.name = L"挂科 BOSS";
         s.tag = L"终极 · 会拆塔";
         s.description = L"免疫减速与眩晕，超高血量，拥有瞌睡光环、净化、召唤等全部小 BOSS 能力，每 6 秒发动“挂科冲击”。";
-        s.hp = 5000.0f;
+        s.hp = 5200.0f;
         s.speed = 24.0f;
-        s.leakDamage = 40;
+        s.leakDamage = 30;
         s.bounty = 110;
         s.radius = 27.0f;
         s.slowResist = 1.0f;   // 免疫减速
         s.stunResist = 1.0f;   // 免疫眩晕
-        s.color = 0xFFA8443A;
+        s.color = 0xFFF0524D;
         s.wash = 0xFFF6E1DC;
     }
 
@@ -167,6 +167,12 @@ void Monster::promoteMiniBoss() {
     shield_ = shieldMax_;
     summonTimer_ = 3.0f;
     attackTimer_ = 4.0f;  // 小 BOSS 也会间歇性攻击附近塔
+}
+
+void Monster::reduceMaxHp(float amount) {
+    if (amount <= 0.0f) return;
+    maxHp_ = std::max(1.0f, maxHp_ - amount);
+    hp_ = maxHp_;
 }
 
 void Monster::takeDamage(float amount) {

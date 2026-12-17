@@ -211,19 +211,7 @@ void Game::handleInput() {
 
     syncHover();
 
-    // 键盘：空格暂停、H 帮助、R 重开、Esc 返回上一层。
-    if (keyPressed(VK_SPACE, prevSpace_)) {
-        if (state_.phase == Phase::Running) {
-            state_.phase = Phase::Paused;
-        } else if (state_.phase == Phase::Paused) {
-            state_.phase = Phase::Running;
-        }
-    }
-    if (keyPressed('H', prevH_)) {
-        if (state_.phase == Phase::Running || state_.phase == Phase::Paused) {
-            state_.helpOpen = !state_.helpOpen;
-        }
-    }
+    // 键盘：R 重开、Esc 返回上一层。（空格暂停 / H 帮助已取消）
     if (keyPressed('R', prevR_)) {
         resetSession(true);
     }
@@ -242,8 +230,8 @@ void Game::handleInput() {
         state_.toast(muted ? L"音效已关闭（按 F4 开启）" : L"音效已开启", 1.6f);
     }
     if (keyPressed('F', prevF_)) {
-        state_.speedLevel = (state_.speedLevel % 3) + 1;
-        state_.toast(L"游戏速度 ×" + std::to_wstring(state_.speedLevel), 1.4f);
+        state_.speedLevel = (state_.speedLevel % 4) + 1;
+        state_.toast(L"游戏速度 ×" + std::to_wstring(speedMultiplier(state_.speedLevel)), 1.4f);
     }
     // 论文查重：Y 接受 / N 拒绝。
     if (state_.plagiarismOffer) {
@@ -402,8 +390,8 @@ void Game::applyAction(UiAction action) {
             waves_.skipPreparation(state_, monsters_, effects_, map_);
             break;
         case UiAction::ToggleSpeed:
-            state_.speedLevel = (state_.speedLevel % 3) + 1;
-            state_.toast(L"游戏速度 ×" + std::to_wstring(state_.speedLevel), 1.4f);
+            state_.speedLevel = (state_.speedLevel % 4) + 1;
+            state_.toast(L"游戏速度 ×" + std::to_wstring(speedMultiplier(state_.speedLevel)), 1.4f);
             break;
         case UiAction::UpgradeSelected:
             if (state_.selectedCell.valid()) {
@@ -439,7 +427,7 @@ void Game::update(float dt) {
     state_.elapsed += dt;
 
     // 加速只作用于模拟，不影响 HUD 计时与视觉动画。
-    const float sdt = dt * static_cast<float>(state_.speedLevel);
+    const float sdt = dt * static_cast<float>(speedMultiplier(state_.speedLevel));
     waves_.update(sdt, state_, monsters_, effects_, map_);
     monsters_.update(sdt, map_, state_, effects_, towers_);
     towers_.update(sdt, map_, monsters_, state_, effects_);
@@ -513,8 +501,12 @@ void Game::rollRandomEvent() {
         EventType::Quiz,        EventType::NetworkDown,
         EventType::Substitute,  EventType::Cheat,
         EventType::Plagiarism,  EventType::Cleanup};
-    const int idx = static_cast<int>(
+    int idx = static_cast<int>(
         Renderer::noise01(state_.waveNo, 2, 5) * 6.0f);
+    // 替考风波（变异 BOSS）前期太致命，第 6 波起才会出现；早期改触发突击测验。
+    if (types[idx] == EventType::Substitute && state_.waveNo < 6) {
+        idx = 0;
+    }
     triggerEvent(types[idx]);
 }
 
@@ -619,7 +611,7 @@ void Game::processDropTowers() {
 void Game::render() {
     if (!renderer_.ok()) return;
 
-    renderer_.beginFrame(theme::kPaperWarm);
+    renderer_.beginFrame(theme::kPaperDeep);
     // 试卷命中时整屏轻微震颤；无震动时 offset 为 0，不影响正常画面。
     renderer_.setCameraOffset(effects_.shakeOffset(time_));
 
@@ -662,8 +654,10 @@ void Game::render() {
         const std::wstring label =
             L"FPS " + std::to_wstring(static_cast<int>(fps_ + 0.5f));
         const RectF box{1196.0f, 778.0f, 118.0f, 20.0f};
-        renderer_.fillRoundRect(box, 7.0f, withAlpha(theme::kPaperDeep, 0.9f));
-        renderer_.text(label, box, 9.0f, theme::kInkSoft, TextAlign::Center,
+        renderer_.fillRoundRect(box, 10.0f, 0xE60E1A2C);
+        renderer_.strokeRoundRect(box, 10.0f, withAlpha(theme::kGold, 0.4f),
+                                  0.9f);
+        renderer_.text(label, box, 9.0f, theme::kGoldPale, TextAlign::Center,
                        TextVAlign::Middle, theme::kFontMono);
     }
 
@@ -686,27 +680,42 @@ void Game::drawMinimap(Renderer& renderer) {
     }
 
     const RectF box{48.0f, 632.0f, 216.0f, 120.0f};
-    renderer.shadow(box, 8.0f, 10.0f, 0x2A000000, 3.0f);
-    renderer.fillRoundRect(box, 8.0f, 0xF21A1C20);
-    renderer.strokeRoundRect(box, 8.0f, withAlpha(theme::kGold, 0.55f), 1.0f);
-    renderer.text(L"战场", {box.x + 8.0f, box.y + 3.0f, 56.0f, 16.0f}, 9.0f,
+    renderer.shadow(box, 9.0f, 12.0f, 0x66000000, 4.0f);
+    renderer.gradientRoundRect(box, 9.0f, 0xF41A2A42, 0xF40B1526);
+    renderer.strokeRoundRect(box, 9.0f, withAlpha(theme::kGold, 0.65f), 1.2f);
+    renderer.fillRoundRect({box.x + 8.0f, box.y + 7.0f, 3.0f, 12.0f}, 1.5f,
+                           theme::kGold);
+    renderer.text(L"战场", {box.x + 16.0f, box.y + 3.0f, 56.0f, 18.0f}, 9.0f,
                   theme::kGoldPale, TextAlign::Left, TextVAlign::Middle,
                   theme::kFontSans, true);
+    renderer.text(L"MINIMAP", {box.x + 70.0f, box.y + 3.0f, 80.0f, 18.0f}, 6.6f,
+                  withAlpha(theme::kInkFaint, 0.75f), TextAlign::Left,
+                  TextVAlign::Middle, theme::kFontSans, false);
 
-    const float sx = box.w / config::kMapW;
-    const float sy = box.h / config::kMapH;
+    // 小地图内区（避开标题栏）
+    const RectF inner{box.x + 8.0f, box.y + 24.0f, box.w - 16.0f,
+                      box.h - 32.0f};
+    renderer.fillRoundRect(inner, 5.0f, 0xFF122E2C);
+    renderer.strokeRoundRect(inner, 5.0f, withAlpha(theme::kLineStrong, 0.55f),
+                             0.8f);
+
+    const float sx = inner.w / config::kMapW;
+    const float sy = inner.h / config::kMapH;
     const auto toMini = [&](const Vec2& p) {
-        return Vec2{box.x + (p.x - config::kMapX) * sx,
-                    box.y + (p.y - config::kMapY) * sy};
+        return Vec2{inner.x + (p.x - config::kMapX) * sx,
+                    inner.y + (p.y - config::kMapY) * sy};
     };
 
     // 道路
+    renderer.pushClip(inner);
     for (int route = 0; route < map_.routeCount(); ++route) {
         const auto& pts = map_.pathPoints(route);
         std::vector<Vec2> mini;
         mini.reserve(pts.size());
         for (const auto& p : pts) mini.push_back(toMini(p));
-        renderer.polyline(mini, withAlpha(theme::kRoadLight, 0.7f), 7.0f, false,
+        renderer.polyline(mini, withAlpha(theme::kRoadLight, 0.85f), 4.0f,
+                          false, false);
+        renderer.polyline(mini, withAlpha(theme::kGold, 0.55f), 1.0f, false,
                           false);
     }
 
@@ -720,24 +729,27 @@ void Game::drawMinimap(Renderer& renderer) {
     // 两份答卷终点
     for (int route = 0; route < map_.endCount(); ++route) {
         const Vec2 end = toMini(map_.cellCenter(map_.endCell(route)));
-        renderer.fillCircle(end, 3.2f, theme::kRedDeep);
-        renderer.strokeCircle(end, 5.5f, withAlpha(theme::kRed, 0.7f), 1.0f);
+        renderer.glow(end, 7.0f, theme::kGold, 0.7f);
+        renderer.fillCircle(end, 2.8f, theme::kGoldPale);
+        renderer.strokeCircle(end, 4.6f, withAlpha(theme::kGold, 0.8f), 0.9f);
     }
 
-    // 塔（按学科色的小点）
+    // 塔（按学科色的小点 + 一字柔光）
     for (const auto& tower : towers_.towers()) {
         if (!tower || !tower->alive()) continue;
         const Vec2 m = toMini(map_.cellCenter(tower->cell()));
-        renderer.fillCircle(m, 2.0f, tower->color());
+        renderer.fillCircle(m, 3.2f, withAlpha(tower->color(), 0.28f));
+        renderer.fillCircle(m, 1.8f, tower->color());
     }
 
     // 怪（BOSS 稍大）
     for (const auto& monster : monsters_.monsters()) {
         if (!monster.alive()) continue;
         const Vec2 m = toMini(monster.position());
-        renderer.fillCircle(m, monster.isBoss() ? 2.6f : 1.7f,
-                            monster.stats().color);
+        renderer.fillCircle(m, monster.isBoss() ? 2.8f : 1.7f,
+                            mixColor(monster.stats().color, 0xFFFFFFFF, 0.2f));
     }
+    renderer.popClip();
 }
 
 } // namespace cwd

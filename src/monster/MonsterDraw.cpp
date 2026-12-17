@@ -37,10 +37,12 @@ void MonsterManager::draw(Renderer& renderer, const Map& map, int focusTargetId,
             continue;
         }
 
-        // 投影
+        // 投影 + 怪字同色柔光，让怪物像发光的棋子浮在草坪上
+        renderer.glow(p, r * (boss ? 2.3f : 1.9f), s.color,
+                      boss ? 1.1f : 0.62f);
         renderer.fillEllipse({p.x - r * 0.78f, p.y + r * 0.68f, r * 1.56f,
                               r * 0.46f},
-                             0x26000000);
+                             0x4A000000);
 
         // BOSS 的尖刺王冠（先画在身体后面）
         if (boss) {
@@ -58,11 +60,14 @@ void MonsterManager::draw(Renderer& renderer, const Map& map, int focusTargetId,
             }
         }
 
-        // 本体：双层圆牌
-        renderer.fillCircle(p, r, s.wash);
-        renderer.fillCircle(p, r - 3.0f, mixColor(s.wash, 0xFFFFFFFF, 0.35f));
-        renderer.strokeCircle(p, r, s.color, boss ? 3.0f : 2.1f);
-        renderer.strokeCircle(p, r - 4.0f, withAlpha(s.color, 0.24f), 0.9f);
+        // 本体：双层圆牌 + 顶部高光，模拟一枚温润的瓷质棋子
+        renderer.fillCircle(p, r, s.color);
+        renderer.fillCircle(p, r - 2.2f, s.wash);
+        renderer.fillCircle(p, r - 3.4f, mixColor(s.wash, 0xFFFFFFFF, 0.45f));
+        renderer.fillCircle({p.x - r * 0.30f, p.y - r * 0.36f}, r * 0.30f,
+                            0x55FFFFFF);
+        renderer.strokeCircle(p, r, s.color, boss ? 3.2f : 2.4f);
+        renderer.strokeCircle(p, r - 4.4f, withAlpha(s.color, 0.34f), 1.0f);
 
         // 精英“补考”标记：金色双环 + 头顶小签
         if (monster.elite()) {
@@ -79,7 +84,7 @@ void MonsterManager::draw(Renderer& renderer, const Map& map, int focusTargetId,
             renderer.strokeCircle(p, r + 4.0f + pulse * 1.6f,
                                   withAlpha(theme::kPurple, 0.7f), 1.8f);
             const RectF tag{p.x - 20.0f, p.y - r - 28.0f, 40.0f, 14.0f};
-            renderer.fillRoundRect(tag, 4.0f, 0xE63A3444);
+            renderer.fillRoundRect(tag, 4.0f, 0xE6332E42);
             renderer.strokeRoundRect(tag, 4.0f, withAlpha(theme::kPurple, 0.9f),
                                      0.8f);
             renderer.text(L"小BOSS", tag, 7.0f, theme::kPurple,
@@ -121,7 +126,8 @@ void MonsterManager::draw(Renderer& renderer, const Map& map, int focusTargetId,
 
         // 怪字
         renderer.text(s.glyph, {p.x - r, p.y - r - 1.0f, r * 2.0f, r * 2.0f},
-                      boss ? 30.0f : 20.0f, s.color, TextAlign::Center,
+                      boss ? 31.0f : 21.0f,
+                      mixColor(s.color, 0xFF1A1620, 0.18f), TextAlign::Center,
                       TextVAlign::Middle, theme::kFontSerif, true);
 
         // 受击白闪
@@ -154,10 +160,10 @@ void MonsterManager::draw(Renderer& renderer, const Map& map, int focusTargetId,
             const float ringR = monster.miniBoss() ? config::kCell * 3.2f
                                                    : config::kCell * 2.6f;
             const float wave = 0.5f + 0.5f * std::sin(time * 2.0f);
-            renderer.fillCircle(p, ringR, withAlpha(s.color, 0.05f));
+            renderer.fillCircle(p, ringR, withAlpha(s.color, 0.032f));
             renderer.strokeCircle(p, ringR,
-                                  withAlpha(theme::kBlue, 0.22f + 0.08f * wave),
-                                  1.2f);
+                                  withAlpha(theme::kBlue, 0.15f + 0.06f * wave),
+                                  1.1f);
             if (monster.kind() == MonsterKind::Sleepy) {
                 renderer.text(L"困",
                               {p.x + r * 0.5f, p.y - r - 16.0f, 16.0f, 18.0f},
@@ -170,7 +176,7 @@ void MonsterManager::draw(Renderer& renderer, const Map& map, int focusTargetId,
         // 精英小签
         if (monster.elite() && !boss) {
             const RectF tag{p.x + r * 0.42f, p.y + r * 0.45f, 24.0f, 15.0f};
-            renderer.fillRoundRect(tag, 4.0f, 0xE63D3422);
+            renderer.fillRoundRect(tag, 4.0f, 0xE63A2E18);
             renderer.strokeRoundRect(tag, 4.0f, withAlpha(theme::kGold, 0.9f),
                                      0.8f);
             renderer.text(L"补", tag, 8.0f, theme::kGoldDeep, TextAlign::Center,
@@ -180,7 +186,7 @@ void MonsterManager::draw(Renderer& renderer, const Map& map, int focusTargetId,
         // 减速 / 眩晕角标
         if (monster.slowTimer() > 0.0f) {
             const Vec2 badge{p.x - r * 0.82f, p.y - r * 0.82f};
-            renderer.fillCircle(badge, 7.5f, 0xE6323A44);
+            renderer.fillCircle(badge, 7.5f, 0xE62A3848);
             renderer.strokeCircle(badge, 7.5f, withAlpha(theme::kBlue, 0.8f),
                                   1.0f);
             renderer.text(L"缓", {badge.x - 7.5f, badge.y - 7.5f, 15.0f,
@@ -190,7 +196,7 @@ void MonsterManager::draw(Renderer& renderer, const Map& map, int focusTargetId,
         }
         if (monster.stunTimer() > 0.0f) {
             const Vec2 badge{p.x + r * 0.82f, p.y - r * 0.82f};
-            renderer.fillCircle(badge, 7.5f, 0xE63D3422);
+            renderer.fillCircle(badge, 7.5f, 0xE63A2E18);
             renderer.strokeCircle(badge, 7.5f, withAlpha(theme::kGoldDeep, 0.8f),
                                   1.0f);
             renderer.text(L"晕", {badge.x - 7.5f, badge.y - 7.5f, 15.0f, 15.0f},
@@ -209,12 +215,22 @@ void MonsterManager::draw(Renderer& renderer, const Map& map, int focusTargetId,
             const float w = boss ? r * 2.4f
                                  : (monster.miniBoss() ? r * 2.3f : r * 2.0f);
             const RectF bar{p.x - w * 0.5f, p.y - r - (boss ? 13.0f : 10.0f), w,
-                            boss ? 5.0f : 3.6f};
-            renderer.fillRoundRect(bar, bar.h * 0.5f, 0x33000000);
+                            boss ? 5.5f : 4.0f};
+            renderer.fillRoundRect(bar.expanded(1.2f), bar.h * 0.5f + 1.2f,
+                                   0xAA060B14);
+            renderer.fillRoundRect(bar, bar.h * 0.5f, 0x66000000);
             const float ratio = std::clamp(monster.hpRatio(), 0.0f, 1.0f);
+            const std::uint32_t hpColor =
+                monster.enraged() ? theme::kRed
+                                  : mixColor(s.color, 0xFFFFFFFF, 0.15f);
             renderer.fillRoundRect({bar.x, bar.y, bar.w * ratio, bar.h},
-                                   bar.h * 0.5f,
-                                   monster.enraged() ? theme::kRed : s.color);
+                                   bar.h * 0.5f, hpColor);
+            if (ratio > 0.04f) {
+                renderer.fillRoundRect(
+                    {bar.x + 1.2f, bar.y + 0.7f, std::max(0.0f, bar.w * ratio - 2.4f),
+                     bar.h * 0.34f},
+                    bar.h * 0.17f, 0x40FFFFFF);
+            }
 
             // 精英护盾条：紧贴血条下方的一条金色细线
             if (monster.maxShield() > 0.0f && monster.shield() > 0.0f) {

@@ -16,6 +16,15 @@
 
 namespace cwd {
 
+// 游戏速度档位映射：1× / 2× / 3× / 5×。
+inline int speedMultiplier(int level) {
+    static const int table[] = {1, 2, 3, 5};
+    int idx = level - 1;
+    if (idx < 0) idx = 0;
+    if (idx > 3) idx = 3;
+    return table[idx];
+}
+
 struct GameState {
     // ---- 流程 ---------------------------------------------------------------
     Phase phase = Phase::Ready;
@@ -23,7 +32,7 @@ struct GameState {
     int   totalWaves = config::kTotalWaves;
     bool  allWavesCleared = false;    // 第 5 波清空后由 WaveManager 置位
     bool  endless = false;            // 无尽模式：通关后继续，波次无限上升
-    int   speedLevel = 1;             // 游戏速度 1×/2×/3×
+    int   speedLevel = 1;             // 游戏速度 1×/2×/3×/5×
 
     // ---- 资源 ---------------------------------------------------------------
     int   hp = config::kStartHP;

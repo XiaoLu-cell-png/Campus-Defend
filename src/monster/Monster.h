@@ -103,6 +103,8 @@ public:
     float hp() const { return hp_; }
     float maxHp() const { return maxHp_; }
     float hpRatio() const { return maxHp_ > 0.0f ? hp_ / maxHp_ : 0.0f; }
+    // 调整最大生命值（用于前期大 BOSS 降血），当前血量同步回满。
+    void reduceMaxHp(float amount);
     void takeDamage(float amount);
     void kill() { hp_ = 0.0f; dead_ = true; }
     void markLeaked() { leaked_ = true; }

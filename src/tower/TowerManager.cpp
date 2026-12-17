@@ -407,11 +407,19 @@ void TowerManager::fire(Tower& tower, MonsterManager& monsters, const Map& map,
     auto spawnProjectile = [&](int id, const Monster& victim, float damage) {
         Projectile p;
         p.kind = tower.kind();
+        p.level = tower.level();
         p.targetId = id;
-        p.pos = tower.center(map);
-        p.prev = p.pos;
         p.targetPos = victim.position();
-        p.speed = s.globalRange ? 900.0f : projectileSpeed(tower.kind());
+        if (tower.kind() == TowerKind::RealQuestion) {
+            // 真题：导弹从目标头顶的空中落下，而非从塔飞出。
+            p.fromSky = true;
+            p.pos = {victim.position().x, victim.position().y - 360.0f};
+            p.speed = 1500.0f;
+        } else {
+            p.pos = tower.center(map);
+            p.speed = s.globalRange ? 900.0f : projectileSpeed(tower.kind());
+        }
+        p.prev = p.pos;
         p.damage = damage;
         p.percentMaxHp = s.percentMaxHp;
         p.splashDamageRatio = s.splashDamageRatio;
@@ -435,9 +443,9 @@ void TowerManager::fire(Tower& tower, MonsterManager& monsters, const Map& map,
 
     if (tower.kind() == TowerKind::Program) {
         const int stacks = tower.programStacksFor(targetId);
-        // 连续命中同一主目标：每层 +7 伤害，最多 5 层（+35）。
+        // 连续命中同一主目标：每层 +3 伤害，最多 5 层（+15）。
         const float primaryDamage = damageAgainst(
-            *target, s.damage + 7.0f * static_cast<float>(stacks));
+            *target, s.damage + 3.0f * static_cast<float>(stacks));
 
         // 先收集候选目标；但真正的“发数”固定为 programShots。
         // 目标不足时循环回主目标，保证单怪也能打出完整三连发/四连发/五连发/六连发。
@@ -470,6 +478,23 @@ void TowerManager::fire(Tower& tower, MonsterManager& monsters, const Map& map,
     const Vec2 muzzle = tower.center(map);
     effects.beam(muzzle + dir * 8.0f, muzzle + dir * 16.0f,
                  withAlpha(towerColor(tower.kind()), 0.55f), 1.5f, 0.05f);
+    const std::uint32_t muzzleColor = towerColor(tower.kind());
+    if (tower.kind() == TowerKind::Math) {
+        // 高数塔：开火瞬间塔口闪一圈金色星环并迸出金粉。
+        effects.ring(muzzle, 5.0f, 20.0f, withAlpha(theme::kGoldPale, 0.7f),
+                     0.20f, 1.6f);
+        effects.burst(muzzle, theme::kGold, 4, 55.0f);
+    } else if (tower.kind() == TowerKind::Question) {
+        // 题塔：塔口飘出几片碎纸屑。
+        effects.burst(muzzle, mixColor(muzzleColor, 0xFFFFFFFF, 0.35f), 3,
+                      46.0f);
+    } else if (tower.kind() == TowerKind::RealQuestion) {
+        effects.ring(muzzle, 5.0f, 18.0f, withAlpha(muzzleColor, 0.6f), 0.20f,
+                     1.5f);
+    } else {
+        effects.ring(muzzle, 3.5f, 13.0f, withAlpha(muzzleColor, 0.5f), 0.14f,
+                     1.3f);
+    }
 }
 
 void TowerManager::fireBeam(Tower& tower, int primaryId,
@@ -483,6 +508,11 @@ void TowerManager::fireBeam(Tower& tower, int primaryId,
     const Vec2 origin = tower.center(map);
     Vec2 previous = origin;
     std::vector<int> hitIds;
+
+    // 算法塔蓄能光束：塔口迸出一圈金色光环与星芒。
+    effects.ring(origin, 5.0f, 24.0f, withAlpha(theme::kGoldPale, 0.65f),
+                 0.22f, 1.8f);
+    effects.burst(origin, theme::kGold, 4, 60.0f);
 
     const Monster* current = primary;
     const int targetCount = std::clamp(s.penetrationTargets, 1, 4);
@@ -502,6 +532,8 @@ void TowerManager::fireBeam(Tower& tower, int primaryId,
                      first ? 3.0f : 1.6f, 0.24f);
         effects.impact(current->position(), towerColor(tower.kind()),
                        current->radius() * 0.7f);
+        effects.burst(current->position(), 0xFFFBE7B8,
+                      first ? 5 : 3, first ? 90.0f : 60.0f);
         effects.subjectImpact(current->position(), tower.kind(),
                               towerColor(tower.kind()));
         monsters.damage(current->id(), damage, tower.kind(), critical, effects,
@@ -595,6 +627,14 @@ void TowerManager::updateUtility(float dt, Map& map, MonsterManager& monsters,
                         other->heal(static_cast<int>(std::lround(healAmount)));
                     }
                 }
+                // 思政/综测：金色思想涟漪，向四周扩散“思”字。
+                effects.ring(pos, radius * 0.4f, radius,
+                             withAlpha(theme::kGold, 0.5f), 0.8f, 2.2f);
+                effects.ring(pos, radius * 0.2f, radius * 0.82f,
+                             withAlpha(theme::kGoldPale, 0.35f), 0.55f, 1.4f);
+                effects.burst(pos, theme::kGold, 5, 42.0f);
+                effects.floatingText({pos.x, pos.y - 34.0f}, L"思",
+                                     theme::kGoldDeep, 14.0f, 26.0f);
             }
         }
 
@@ -609,9 +649,16 @@ void TowerManager::updateUtility(float dt, Map& map, MonsterManager& monsters,
                     if (!other || !other->alive()) continue;
                     if (distance(pos, other->center(map)) > radius) continue;
                     other->addShield(s.shieldPerWave);
+                    // 被套盾的塔脚下亮起一圈绿色护盾光环。
+                    effects.ring(other->center(map), 8.0f, 26.0f,
+                                 withAlpha(theme::kGreen, 0.45f), 0.35f, 1.4f);
                 }
                 effects.ring(pos, radius * 0.3f, radius,
                              withAlpha(theme::kGreen, 0.4f), 0.6f, 2.4f);
+                effects.ring(pos, radius * 0.2f, radius * 0.75f,
+                             withAlpha(0xFFB8F2C8, 0.30f), 0.45f, 1.4f);
+                effects.floatingText({pos.x, pos.y - 36.0f}, L"体",
+                                     theme::kGreen, 14.0f, 26.0f);
             }
         }
     }
@@ -626,6 +673,9 @@ void TowerManager::updateUtility(float dt, Map& map, MonsterManager& monsters,
         if (gained > 0) {
             state.points += gained;
             if (hasGenerator) {
+                effects.ring(generatorPos, 4.0f, 32.0f,
+                             withAlpha(theme::kGold, 0.55f), 0.45f, 1.6f);
+                effects.burst(generatorPos, theme::kGoldPale, 4, 40.0f);
                 effects.floatingText({generatorPos.x, generatorPos.y - 36.0f},
                                      L"+" + std::to_wstring(gained) + L" 灵感",
                                      theme::kGoldDeep, 11.0f, 22.0f);
@@ -690,6 +740,8 @@ void TowerManager::updateProjectiles(float dt, MonsterManager& monsters,
                                            p.slowDuration);
                     effects.ring(p.pos, wave * 0.3f, wave,
                                  withAlpha(theme::kBlue, 0.5f), 0.55f, 2.2f);
+                    effects.ring(p.pos, wave * 0.15f, wave * 0.8f,
+                                 withAlpha(0xFFD6F0FF, 0.38f), 0.42f, 1.4f);
                 } else {
                     monsters.applySlow(p.targetId, p.slowPercent,
                                        p.slowDuration);
@@ -701,6 +753,8 @@ void TowerManager::updateProjectiles(float dt, MonsterManager& monsters,
                     monsters.stunArea(p.pos, wave, p.stunDuration);
                     effects.ring(p.pos, wave * 0.3f, wave,
                                  withAlpha(theme::kGold, 0.55f), 0.55f, 2.2f);
+                    effects.ring(p.pos, wave * 0.2f, wave * 0.72f,
+                                 withAlpha(0xFFFFF3D0, 0.45f), 0.40f, 1.6f);
                 } else {
                     monsters.applyStun(p.targetId, p.stunDuration);
                 }
@@ -726,6 +780,18 @@ void TowerManager::updateProjectiles(float dt, MonsterManager& monsters,
             effects.impact(p.pos, towerColor(p.kind), radius);
             // 学科专属命中：公式/代码/英文/试卷散落；试卷会同时触发屏幕震颤。
             effects.subjectImpact(p.pos, p.kind, towerColor(p.kind));
+            if (p.fromSky) {
+                // 真题导弹：落地大爆炸，范围/火光/震屏随等级扩大。
+                const float blast = (p.splashPx > 0.0f ? p.splashPx : 120.0f) *
+                                    (0.9f + 0.15f * p.level);
+                effects.ring(p.pos, 12.0f, blast * 1.35f,
+                             withAlpha(towerColor(p.kind), 0.9f), 0.7f, 5.0f);
+                effects.ring(p.pos, 4.0f, blast * 0.7f, 0xFFFFE0A0, 0.5f, 3.0f);
+                effects.burst(p.pos, towerColor(p.kind), 30 + 6 * p.level,
+                              230.0f + 28.0f * p.level);
+                effects.burst(p.pos, 0xFFFFA050, 20, 170.0f);
+                effects.screenShake(5.0f + 0.8f * p.level, 0.45f);
+            }
         } else {
             p.pos += delta / std::max(0.001f, dist) * std::min(step, dist);
         }

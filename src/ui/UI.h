@@ -44,7 +44,7 @@ public:
 
 private:
     void drawTopBar(Renderer& renderer, const GameState& state,
-                    const WaveManager& waves, float time);
+                    const WaveManager& waves, const Vec2& mouse, float time);
     void drawBossBar(Renderer& renderer, const GameState& state, float time);
     void drawPanel(Renderer& renderer, const GameState& state, const Map& map,
                    const TowerManager& towers, const WaveManager& waves,
