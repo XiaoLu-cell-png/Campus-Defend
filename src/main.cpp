@@ -1,11 +1,11 @@
 // =============================================================================
 //  main.cpp  ·  程序入口（A 模块）
 //  ---------------------------------------------------------------------------
-//  只做四件事：
-//      1. 打开 DPI 感知，保证 1280×720 窗口不被系统拉伸；
-//      2. 注册窗口类，创建固定客户区的窗口；
-//      3. 初始化 GDI+ 和 Game；
-//      4. 进入 Game::run() 的主循环。
+//  入口只做这些事：
+//      1. 打开 Per-Monitor V2 DPI 感知（不支持时回退系统级 DPI 感知）；
+//      2. 注册窗口类，按工作区计算初始尺寸创建可缩放窗口（最小 960×540）；
+//      3. 创建 Game（D3D11/Direct2D 资源在 Renderer 构造时初始化）；
+//      4. 进入 Game::run()，并对外层未预期异常兜底提示。
 // =============================================================================
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -77,12 +77,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
         SetProcessDPIAware();
     }
 
-    if (!cwd::initGdiplus()) {
-        MessageBoxW(nullptr, L"GDI+ 初始化失败，无法启动游戏。",
-                    L"校园文字防线", MB_OK | MB_ICONERROR);
-        return 1;
-    }
-
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof(wc);
     wc.style = CS_HREDRAW | CS_VREDRAW;
@@ -95,7 +89,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
     wc.lpszClassName = kWindowClass;
 
     if (!RegisterClassExW(&wc)) {
-        cwd::shutdownGdiplus();
         MessageBoxW(nullptr, L"窗口类注册失败。", L"校园文字防线",
                     MB_OK | MB_ICONERROR);
         return 1;
@@ -144,7 +137,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
                                 x, y, windowW, windowH, nullptr, nullptr,
                                 instance, nullptr);
     if (!hwnd) {
-        cwd::shutdownGdiplus();
         MessageBoxW(nullptr, L"窗口创建失败。", L"校园文字防线",
                     MB_OK | MB_ICONERROR);
         return 1;
@@ -166,7 +158,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
         }
     } catch (const std::exception& error) {
         // 最后一道防线：档案层已经把可预期错误降级为提示；
-        // 真的还有漏网异常时，保证 GDI+ 正常清理并给出对话框，而不是静默崩溃。
+        // 真的还有漏网异常时，保证 Game 析构并给出对话框，而不是静默崩溃。
         std::string what = error.what();
         std::wstring message = L"程序遇到未处理的错误，已安全退出。";
         const int length = MultiByteToWideChar(CP_UTF8, 0, what.c_str(), -1,
@@ -187,6 +179,5 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
         exitCode = 1;
     }
 
-    cwd::shutdownGdiplus();
     return exitCode;
 }

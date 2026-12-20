@@ -1,8 +1,8 @@
 // =============================================================================
 //  Game.cpp  ·  主循环、输入、编排（A 模块）
 //  ---------------------------------------------------------------------------
-//  一帧的顺序（对应 PPT 第 10 页）：
-//      handleInput → map/占位 → wave → monsters → towers → checkEnd → render
+//  一帧的顺序：
+//      handleInput → update（波次 → 怪物 → 塔 → 特效 → 事件/成就 → 掉落 → 结算）→ render
 //  所有连续量乘 dt，离散事件（开波、扣耐久、死亡）只触发一次。
 // =============================================================================
 #include "Game.h"
@@ -132,7 +132,8 @@ int Game::run() {
             static_cast<double>(frequency.QuadPart);
         lastCounter = counter;
 
-        float dt = static_cast<float>(std::clamp(elapsed, 0.0, 0.05));
+        float dt = static_cast<float>(
+            std::clamp(elapsed, 0.0, static_cast<double>(config::kMaxFrameDt)));
 
         handleInput();
         update(dt);
@@ -146,7 +147,7 @@ int Game::run() {
             fpsTimer_ = 0.0f;
         }
 
-        // 60 FPS 上限：不忙等，余量用 1ms 睡眠补齐。
+        // 目标 144 FPS：不忙等，余量用 1ms 睡眠补齐；绘制跑不满时不强行等待。
         double spent = nowSeconds() - now;
         while (spent < kTargetFrame) {
             const double remain = kTargetFrame - spent;
@@ -449,7 +450,8 @@ void Game::update(float dt) {
 
     state_.elapsed += dt;
 
-    // 加速只作用于模拟，不影响 HUD 计时与视觉动画。
+    // 加速只乘模拟 dt；提示/横幅计时与界面动画仍用真实 dt，
+    // 但波次倒计时属于模拟，会随倍速一起加快。
     const float sdt = dt * static_cast<float>(speedMultiplier(state_.speedLevel));
     waves_.update(sdt, state_, monsters_, effects_, map_);
     monsters_.update(sdt, map_, state_, effects_, towers_);
@@ -552,7 +554,7 @@ void Game::render() {
     if (!renderer_.ok()) return;
 
     renderer_.beginFrame(theme::kPaperDeep);
-    // 试卷命中时整屏轻微震颤；无震动时 offset 为 0，不影响正常画面。
+    // 屏幕震动（命中、漏怪、开波等）时整屏偏移；无震动时 offset 为 0，不影响正常画面。
     renderer_.setCameraOffset(effects_.shakeOffset(time_));
 
     MapPreview preview;
@@ -675,7 +677,7 @@ void Game::drawMinimap(Renderer& renderer) {
         renderer.strokeCircle(end, 4.6f, withAlpha(theme::kGold, 0.8f), 0.9f);
     }
 
-    // 塔（按学科色的小点 + 一字柔光）
+    // 塔（按学科色的小点 + 一圈柔光）
     for (const auto& tower : towers_.towers()) {
         if (!tower || !tower->alive()) continue;
         const Vec2 m = toMini(map_.cellCenter(tower->cell()));

@@ -1,10 +1,10 @@
 // =============================================================================
 //  Game.h  ·  主控与主循环（A 模块）
 //  ---------------------------------------------------------------------------
-//  Game 只做三件事：
-//      1. 把 Map / TowerManager / MonsterManager / WaveManager / UI 串起来；
-//      2. 固定 dt 推进（帧率变化不影响难度）；
-//      3. 在 update 里判胜负，在 render 里只画。
+//  Game 的职责：
+//      1. 把 Map / TowerManager / MonsterManager / WaveManager / UI 串起来并处理输入；
+//      2. 固定 dt 推进、驱动随机事件，并在 update 里判胜负；
+//      3. 加载/保存本地档案，在 render 里只画。
 //  模块之间通过 GameState 共享局面，由 Game 统一调度；确有跨模块调用
 //  （WaveManager 刷怪、TowerManager 查询 MonsterManager 等），
 //  真实依赖关系见 docs/分工说明.md，答辩时按实际调用链讲。

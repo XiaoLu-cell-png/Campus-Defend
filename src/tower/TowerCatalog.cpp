@@ -1,7 +1,8 @@
 // =============================================================================
 //  TowerCatalog.cpp  ·  数值表与合体表
 //  ---------------------------------------------------------------------------
-//  想调平衡，只改这张表；TowerManager 不写死任何数值。
+//  塔的主要数值与合体配方集中在这张表，升级衍生数值在 upgradedTowerStats。
+//  卖塔返还比例、光环叠加上限等规则常量仍在 TowerManager；调平衡时两处都要看。
 //  bonus 是具名字段（vsProcrastinator / vsSleepy / vsForgetful / vsBoss），
 //  按怪物名赋值，避免下标错位。
 // =============================================================================
@@ -21,17 +22,6 @@ constexpr int kKindCount = 13;
 
 int indexOf(TowerKind kind) {
     return static_cast<int>(kind);
-}
-
-// 同基础塔合体：保持色相不变，把明度压低，形成“更厚、更深”的学科色。
-std::uint32_t deepenColor(std::uint32_t color, float factor) {
-    const std::uint32_t a = color & 0xFF000000u;
-    const std::uint32_t r = static_cast<std::uint32_t>(
-        ((color >> 16) & 0xFFu) * factor);
-    const std::uint32_t g = static_cast<std::uint32_t>(
-        ((color >> 8) & 0xFFu) * factor);
-    const std::uint32_t b = static_cast<std::uint32_t>((color & 0xFFu) * factor);
-    return a | (r << 16) | (g << 8) | b;
 }
 
 std::array<TowerStats, kKindCount> buildCatalog() {
@@ -144,8 +134,8 @@ std::array<TowerStats, kKindCount> buildCatalog() {
         s.glyph = L"题";
         s.name = L"题库塔";
         s.role = L"全图 · 百分比";
-        s.shortHint = L"30 秒一发，全图最近目标，10% 最大生命";
-        s.description = L"全图索敌，自动打最近的敌人；每 30 秒造成目标最大生命 10% 的伤害，并以 50% 比例溅射。";
+        s.shortHint = L"30 秒一发，优先 BOSS，10% 最大生命";
+        s.description = L"全图索敌，优先打挂科 BOSS、小 BOSS 和生命+护盾更高的怪；每 30 秒造成目标最大生命 10% 的伤害，并以 50% 比例溅射。";
         s.cost = 110;
         s.damage = 0.0f;
         s.interval = 30.0f;
@@ -350,8 +340,8 @@ TowerStats upgradedTowerStats(TowerKind kind, int upgradeCount) {
         break;
 
     case TowerKind::Translation:
-        // 眩晕时长保持 0.30 秒不变；升级新增“眩晕结束后”的独立减速，
-        // 不影响原有 52% 减速，也不与英语塔共用同一个减速槽位。
+        // 眩晕时长保持 0.30 秒不变；升级会提高普通减速百分比与持续时间，
+        // 并新增“眩晕结束后”的独立减速，后者与英语塔减速叠加。
         s.slowPercent = std::min(0.82f, s.slowPercent + 0.08f * upgradeCount);
         s.slowDuration += 1.0f * upgradeCount;
         s.postStunSlowPercent = 0.08f * upgradeCount;
@@ -455,9 +445,9 @@ const std::vector<MergeRecipe>& mergeRecipes() {
         {TowerKind::Question, TowerKind::Question, TowerKind::RealQuestion,
          L"题 + 题 = 真题", L"大范围，克 BOSS"},
         {TowerKind::Ideology, TowerKind::Ideology, TowerKind::Comprehensive,
-         L"思 + 思 = 综测", L"全图增伤 + 产灵感"},
+         L"思 + 思 = 综测", L"大范围增伤 + 产灵感"},
         {TowerKind::Physique, TowerKind::Physique, TowerKind::Fitness,
-         L"体 + 体 = 体测", L"1500 血超级肉盾"},
+         L"体 + 体 = 体测", L"1350 血超级肉盾"},
         {TowerKind::Code, TowerKind::Code, TowerKind::Program,
          L"码 + 码 = 程序", L"极速弹幕清群"}
     };
@@ -479,8 +469,8 @@ bool findMerge(TowerKind a, TowerKind b, TowerKind& result,
 }
 
 int mergedSellValue(TowerKind kind) {
-    // 合体塔的价值 = 两个素材塔造价之和（合体不花钱，卖出时再按 60% 返还）。
-    // 不再手写固定值：改基础塔造价后，这里会自动跟着变。
+    // 刚合体时的基础投入 = 两个素材塔造价之和；升级费用另计入 invested_。
+    // 卖出时统一按累计投入的 60% 返还；改基础塔造价后这里会自动跟着变。
     for (const auto& recipe : mergeRecipes()) {
         if (recipe.result == kind) {
             return towerCost(recipe.a) + towerCost(recipe.b);

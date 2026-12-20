@@ -3,8 +3,8 @@
 //  ---------------------------------------------------------------------------
 //  这里集中处理所有“怪”的规则：
 //      · 沿路径移动，到终点扣答卷耐久；
-//      · 失忆怪定期净化自身 debuff；
-//      · BOSS 定期攻击附近塔，优先打“体”系嘲讽塔；
+//      · 失忆怪与大 BOSS 周期释放净化光环，清空半径内所有怪的 debuff；
+//      · 大小 BOSS 间歇性攻击离自己最近的塔；
 //      · 死亡结算灵感/分数，泄漏结算耐久；
 //      · 提供范围伤害、减速、眩晕给 B 模块调用。
 // =============================================================================
@@ -45,7 +45,7 @@ public:
     void setInvisibleSpawnFraction(float fraction) {
         invisibleSpawnFraction_ = fraction;
     }
-    // 替考风波：刷新一只双倍血量、击杀掉落高级塔的变异 BOSS。
+    // 替考风波：生成一只 1.8 倍血量的变异 BOSS（击杀后掉落高级塔）。
     int spawnSubstituteBoss(int route);
 
     void update(float dt, Map& map, GameState& state, Effects& effects,

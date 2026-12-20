@@ -3,7 +3,7 @@
 //  ---------------------------------------------------------------------------
 //  页面结构：
 //      顶部：校名 + 波次 + 剩余 + 耐久 + 灵感
-//      左侧：9×16 考场地图
+//      左侧：10×18 考场地图
 //      右侧：六张建造卡 + 选中详情 + 提前开波
 //      底部：操作提示 + 下一只怪
 //  所有文字都走 Renderer::text，换分辨率不糊。
@@ -321,7 +321,7 @@ void UI::drawTopBar(Renderer& renderer, const GameState& state,
                       theme::kFontSans, true);
     }
 
-    // 顶部右侧的细小日期，呼应 PPT 的课程设计页脚
+    // 顶部右侧的课程标识，呼应 PPT 的课程设计页脚
     renderer.text(L"C++ COURSE PROJECT · 2026", {1080.0f, 86.0f, 250.0f, 13.0f},
                   7.5f, withAlpha(theme::kInkFaint, 0.8f), TextAlign::Right,
                   TextVAlign::Middle, theme::kFontSans, false);
@@ -876,7 +876,7 @@ void UI::drawEventHUD(Renderer& renderer, const GameState& state, float time) {
                       unlocked);
     }
 
-    // 当前事件 + 倒计时
+    // 当前计时事件 + 倒计时
     if (state.eventType != EventType::None && state.eventTimer > 0.0f) {
         const std::wstring label =
             std::wstring(L"⏳ ") + eventName(state.eventType) + L"  " +
@@ -1331,8 +1331,8 @@ void UI::drawHelpOverlay(Renderer& renderer, const GameState& state,
                   11.0f, theme::kInk, TextAlign::Left, TextVAlign::Middle,
                   theme::kFontSans, true);
     renderer.text(state.endless
-                      ? L"选塔卡 → 点草地放置 → 无尽模式 → 撑得越久分越高"
-                      : L"选塔卡 → 点草地放置 → 自动攻击 → 守完 " +
+                      ? L"选塔卡 → 点草地/舞台放置 → 无尽模式 → 撑得越久分越高"
+                      : L"选塔卡 → 点草地/舞台放置 → 自动攻击 → 守完 " +
                             std::to_wstring(state.totalWaves) + L" 波",
                   {card.x + 40.0f, card.y + 122.0f, 400.0f, 20.0f}, 8.6f,
                   theme::kInkSoft, TextAlign::Left, TextVAlign::Middle,

@@ -1,7 +1,9 @@
 // =============================================================================
 //  Config.h  ·  全局规则常量
 //  ---------------------------------------------------------------------------
-//  调平衡只改这里：波次数量、初始耐久、初始塔点数、准备时间、地图布局。
+//  画布/地图几何、初始资源、准备时间、全局成长系数与数量上限集中在这里。
+//  塔数值与配方在 TowerCatalog、怪物数值在 Monster.cpp、波次表在 WaveManager.cpp；
+//  调平衡时要一起看这几处，不能只改本文件。
 // =============================================================================
 #pragma once
 
@@ -39,7 +41,7 @@ inline constexpr float kBetweenPrep   = 6.0f;
 inline constexpr int   kWavesPerDay   = 10;
 // 大 BOSS 前期（第 1 天，10 波以内）血量下调 2000，减轻开局压力。
 inline constexpr float kEarlyBossHpCut = 2000.0f;
-inline constexpr float kEventChance   = 0.35f;  // 每波开始触发随机事件的概率
+inline constexpr float kEventChance   = 0.35f;  // 第 2 波起，每波开始触发随机事件的基准概率
 // 提前开波奖励 = kSkipBase + 剩余准备秒数 × kSkipPerSec（越早开波越划算）。
 inline constexpr int   kSkipBase      = 12;
 inline constexpr float kSkipPerSec    = 3.5f;
@@ -69,10 +71,6 @@ inline constexpr float kEps           = 0.001f;
 // 数值边界 -------------------------------------------------------------------
 inline constexpr int   kMaxTowers     = 80;
 inline constexpr int   kMaxMonsters   = 240;
-inline constexpr int   kMaxEffects    = 400;
-
-// 日志与调试 -----------------------------------------------------------------
-inline constexpr bool  kShowDebugGrid = false;
 
 } // namespace config
 } // namespace cwd

@@ -1,11 +1,11 @@
 // =============================================================================
 //  Renderer.cpp  ·  Direct2D / DirectWrite / D3D11 硬件渲染实现
 //  ---------------------------------------------------------------------------
-//  对外接口与旧 GDI+ 版完全一致，游戏逻辑零改动。
+//  绘制接口与旧 GDI+ 版一致，游戏逻辑零改动。
 //  内部流程：
 //      beginFrame  -> 清屏 + 设置 1440×810 -> 1920×1080 的缩放变换；
 //      绘制        -> 所有图元/文字画到离屏 1920×1080 位图；
-//      endFrame    -> 把离屏位图等比贴到窗口，叠加暗角/色调/颗粒后上屏。
+//      endFrame    -> 把离屏位图等比贴到窗口，叠加色调/暗角/漂浮辉光粒子后上屏。
 // =============================================================================
 #include "Renderer.h"
 
@@ -29,7 +29,7 @@
 namespace cwd {
 namespace {
 
-// 离屏画布：1920×1080（设计画布 1440×810 的 4/3 倍），与默认窗口 1:1。
+// 离屏画布：1920×1080（设计画布 1440×810 的 4/3 倍）；客户区同为 1920×1080 时与窗口 1:1。
 constexpr int kBufferW = 1920;
 constexpr int kBufferH = 1080;
 constexpr float kRenderScale = static_cast<float>(kBufferW) / theme::kCanvasW;
@@ -98,10 +98,6 @@ DWRITE_PARAGRAPH_ALIGNMENT toVAlign(TextVAlign v) {
 }
 
 } // namespace
-
-// 兼容旧代码：D2D 无需全局初始化。
-bool initGdiplus() { return true; }
-void shutdownGdiplus() {}
 
 // -----------------------------------------------------------------------------
 // 构造 / 析构
@@ -262,7 +258,7 @@ void Renderer::endFrame(HDC target, int windowW, int windowH) {
                      D2D1::RectF(dx, dy, dx + dw, dy + dh), 1.0f,
                      D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
 
-    // ---- 电影感后处理：色调分级 + 暗角 + 颗粒 -------------------------------
+    // ---- 电影感后处理：色调分级 + 暗角 + 漂浮辉光粒子 -----------------------
     const D2D1_RECT_F area{dx, dy, dx + dw, dy + dh};
 
     // 1) 暖金色调分级（极淡，深蓝底上暖金高光，电影感）。

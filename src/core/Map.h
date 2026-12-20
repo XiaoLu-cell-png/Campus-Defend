@@ -2,10 +2,10 @@
 //  Map.h  ·  地图与路径（A 模块）
 //  ---------------------------------------------------------------------------
 //  A 模块负责的“地基”：
-//      1. 16×9 网格，草地/道路/终点三种格子；
-//      2. 由 PPT 的 7 个路点生成完整可走路径；
+//      1. 10×18 网格，含草地/道路/终点/减速带/加速带/讲台障碍/舞台等格子；
+//      2. 两条路线各由 9 个路点生成完整可走路径；
 //      3. 鼠标像素坐标 → 格子坐标；
-//      4. 占位检测：道路、终点、已有塔都不能放；
+//      4. 占位检测：只有草地与舞台格可建塔，道路/终点/障碍/已占用格不可；
 //      5. 沿路径取点：怪物按“已经走了多少像素”移动，天然支持任意帧率。
 // =============================================================================
 #pragma once
@@ -75,21 +75,14 @@ public:
 
     // 格子到道路的曼哈顿距离（用于绘制“推荐塔位”）
     int distanceToRoad(const Cell& cell) const;
-    bool nearRoad(const Cell& cell, int radiusCells = 2) const;
 
     int rows() const { return config::kRows; }
     int cols() const { return config::kCols; }
-
-    // 地图内部的确定性装饰随机数，保证每帧纹理不闪
-    float decoration(int r, int c, int salt = 0) const {
-        return RendererNoise(r, c, salt);
-    }
 
 private:
     void buildPath();
     void addRoadCell(const Cell& cell);
     void addSegment(const Cell& a, const Cell& b);
-    static float RendererNoise(int r, int c, int salt);
 
     TileType tiles_[config::kRows][config::kCols];
     bool occupied_[config::kRows][config::kCols];

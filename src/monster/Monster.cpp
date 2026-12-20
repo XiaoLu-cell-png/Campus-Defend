@@ -65,8 +65,8 @@ std::array<MonsterStats, kMonsterCount> buildMonsters() {
         s.leakDamage = 9;
         s.bounty = 8;
         s.radius = 16.0f;
-        s.slowResist = 1.0f;   // 免疫英语系的减速
-        s.stunResist = 1.0f;   // 免疫英语系的眩晕
+        s.slowResist = 1.0f;   // 免疫所有减速
+        s.stunResist = 1.0f;   // 免疫所有眩晕
         s.color = 0xFF5FB3E8;
         s.wash = 0xFFE4F2FB;
     }
@@ -77,7 +77,7 @@ std::array<MonsterStats, kMonsterCount> buildMonsters() {
         s.glyph = L"挂";
         s.name = L"挂科 BOSS";
         s.tag = L"终极 · 会拆塔";
-        s.description = L"免疫减速与眩晕，超高血量，拥有瞌睡光环、净化、召唤等全部小 BOSS 能力，每 6 秒发动“挂科冲击”。";
+        s.description = L"免疫减速与眩晕，超高血量，拥有瞌睡光环、净化、召唤等全部小 BOSS 能力；会攻击附近塔，每第三次攻击发动范围“挂科冲击”，血量降到 40% 以下后狂暴。";
         s.hp = 5200.0f;
         s.speed = 24.0f;
         s.leakDamage = 30;
@@ -124,7 +124,7 @@ const MonsterCodexEntry& monsterCodex(MonsterKind kind) {
         {L"自身免疫减速与眩晕，每 2.8 秒放净化光环清空周围怪 debuff",
          L"码塔、题塔直接压血",
          L"英语塔的减速和眩晕对它完全无效，输出要跟上。"},
-        {L"血量极厚，拥有瞌睡光环、净化、召唤等全部小 BOSS 能力，半血狂暴拆塔",
+        {L"血量极厚，拥有瞌睡光环、净化、召唤等全部小 BOSS 能力；血量降到 40% 以下后狂暴拆塔",
          L"体测塔减伤 + 题塔爆发",
          L"看到红环就准备卖塔换位，别让 BOSS 贴脸。"}
     }};
@@ -288,7 +288,7 @@ void Monster::tickStatus(float dt) {
         summonTimer_ = std::max(0.0f, summonTimer_ - dt);
     }
 
-    // 挂科 BOSS 半血狂暴：速度提升，泄漏伤害增加，并持续红脉冲。
+    // 挂科 BOSS 血量降到 40% 以下后狂暴：速度提升、泄漏伤害 +6，并持续红脉冲。
     if (isBoss()) {
         enragePulse_ += dt;
         if (!enraged_ && hpRatio() <= 0.40f) {

@@ -61,7 +61,7 @@ struct TowerStats {
     // 程序：单次齐射的子弹数（1 表示单发）。
     int programShots = 1;
 
-    // 综测：每升 1 级，额外按目标最大生命值的 3.3% 回血。
+    // 综测：每升 1 级，额外按目标最大生命值的 2.8% 回血（仅升级后生效）。
     float healMaxHpRatioPerLevel = 0.0f;
 
     // 翻译：升级后新增的“眩晕结束后减速”。与普通减速分开计算，可和英语塔叠加。
@@ -69,6 +69,7 @@ struct TowerStats {
     float postStunSlowDuration = 0.0f;
 
     // 合成塔升级费用：Lv.1→2、2→3、3→4。
+    // 实际数值由 TowerCatalog.cpp 中各合成塔逐项覆盖，这里只是结构默认初值。
     int upgradeCosts[3] = {50, 100, 200};
 
     float slowPercent = 0.0f;   // 0.4 = 速度降低 40%

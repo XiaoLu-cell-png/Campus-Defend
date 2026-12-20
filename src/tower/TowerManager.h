@@ -51,16 +51,6 @@ struct Projectile {
     float maxLife = 3.0f;
 };
 
-// 算法塔的连锁光束
-struct Beam {
-    Vec2 a{};
-    Vec2 b{};
-    std::uint32_t color = 0xFFC6A14A;
-    float width = 2.0f;
-    float life = 0.0f;
-    float maxLife = 0.22f;
-};
-
 class TowerManager {
 public:
     void reset(Map& map);
@@ -101,7 +91,6 @@ public:
                        GameState& state, Effects& effects);
 
     const std::vector<Projectile>& projectiles() const { return projectiles_; }
-    const std::vector<Beam>& beams() const { return beams_; }
 
 private:
     Tower* addTower(Map& map, TowerKind kind, const Cell& cell);
@@ -119,7 +108,7 @@ private:
     int bestTarget(const Tower& tower, const MonsterManager& monsters) const;
     int nearestTarget(const Tower& tower, const MonsterManager& monsters,
                       int excludeId = -1) const;
-    // 题库/真题专用：BOSS > 小BOSS > 普通怪，同档优先当前血量更多者。
+    // 题库/真题专用：BOSS > 小BOSS > 普通怪，同档优先生命+护盾更高者，再按路径进度。
     int priorityTarget(const Tower& tower,
                        const MonsterManager& monsters) const;
     std::vector<int> nearestTargets(const Tower& tower,
@@ -131,7 +120,6 @@ private:
     float time_ = 0.0f;
     std::vector<std::unique_ptr<Tower>> towers_;
     std::vector<Projectile> projectiles_;
-    std::vector<Beam> beams_;
 };
 
 } // namespace cwd
