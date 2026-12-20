@@ -29,6 +29,7 @@ void MonsterManager::reset() {
     nextId_ = 1;
     level_ = 1;
     time_ = 0.0f;
+    invisibleSpawnFraction_ = 0.0f;
     bossEnrageAnnounced_ = false;
     bossSummoned_ = false;
 }
@@ -57,6 +58,13 @@ int MonsterManager::spawn(MonsterKind kind, float hpScale, float speedScale,
     } else if (kind != MonsterKind::Boss && id >= 5 && id % 5 == 0) {
         // 每 5 只普通怪出现一只“补考精英”：更厚、更快、带一层护盾。
         monsters_.back().promoteElite();
+    }
+
+    // 抄袭作弊：事件在开波瞬间触发，此时还没有怪；因此对后续刷出的
+    // 非 BOSS 怪物继续按同一比例判定隐身。
+    if (invisibleSpawnFraction_ > 0.0f && kind != MonsterKind::Boss &&
+        Renderer::noise01(id, 7, 3) < invisibleSpawnFraction_) {
+        monsters_.back().setInvisible(true);
     }
     return id;
 }

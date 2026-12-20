@@ -13,6 +13,9 @@
 
 #include <windows.h>
 
+#include <exception>
+#include <string>
+
 #include "core/Game.h"
 #include "core/Renderer.h"
 
@@ -152,7 +155,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
     UpdateWindow(hwnd);
 
     int exitCode = 0;
-    {
+    try {
         cwd::Game game;
         if (!game.init(hwnd)) {
             MessageBoxW(nullptr, L"渲染器初始化失败。", L"校园文字防线",
@@ -161,6 +164,27 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
         } else {
             exitCode = game.run();
         }
+    } catch (const std::exception& error) {
+        // 最后一道防线：档案层已经把可预期错误降级为提示；
+        // 真的还有漏网异常时，保证 GDI+ 正常清理并给出对话框，而不是静默崩溃。
+        std::string what = error.what();
+        std::wstring message = L"程序遇到未处理的错误，已安全退出。";
+        const int length = MultiByteToWideChar(CP_UTF8, 0, what.c_str(), -1,
+                                               nullptr, 0);
+        if (length > 1) {
+            std::wstring detail(static_cast<std::size_t>(length - 1), L'\0');
+            MultiByteToWideChar(CP_UTF8, 0, what.c_str(), -1, detail.data(),
+                                length);
+            message += L"\n\n";
+            message += detail;
+        }
+        MessageBoxW(nullptr, message.c_str(), L"校园文字防线",
+                    MB_OK | MB_ICONERROR);
+        exitCode = 1;
+    } catch (...) {
+        MessageBoxW(nullptr, L"程序遇到未知错误，已安全退出。", L"校园文字防线",
+                    MB_OK | MB_ICONERROR);
+        exitCode = 1;
     }
 
     cwd::shutdownGdiplus();

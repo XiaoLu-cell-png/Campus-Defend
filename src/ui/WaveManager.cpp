@@ -21,7 +21,10 @@ namespace cwd {
 void WaveManager::buildPlans() {
     waves_.clear();
 
-    // 8 波校园考试。route 0=主路（上方入口），route 1=侧路（左方入口）。
+    // 经典 8 波校园考试数据表。
+    // 注意：当前主流程 reset() 直接进入无尽模式，菜单没有调用本函数；
+    // 它保留为“经典模式”扩展接口，不要把它当作已开放玩法。
+    // route 0=主路（上方入口），route 1=侧路（左方入口）。
     // 怪物血量/移速还会随波次由 waveHpScale / waveSpeedScale 全面升级。
 
     // 第 1 波：认识敌人。

@@ -1,9 +1,10 @@
 // =============================================================================
 //  GameState.h  ·  四人共享的唯一数据源
 //  ---------------------------------------------------------------------------
-//  PPT 里 D 模块的核心观点：
+//  D 模块的核心约定：
 //      · 状态只有一个 Phase，同一时刻不可能“又赢又输”；
-//      · UI 只接收 const GameState&，不反向修改规则；
+//      · 绘制只接收 const GameState&；点击只改 buildKind / tool / selectedCell
+//        这类交互选择，不直接扣血、加分或改波次；
 //      · 胜负只在 Game::update() 的 checkEnd() 里判一次；
 //      · remain 是派生量：未刷出 + 场上存活，每帧重算，不手工维护。
 // =============================================================================
@@ -28,10 +29,10 @@ inline int speedMultiplier(int level) {
 struct GameState {
     // ---- 流程 ---------------------------------------------------------------
     Phase phase = Phase::Ready;
-    int   waveNo = 0;                 // 当前波次，1..5；准备阶段也显示下一波
+    int   waveNo = 0;                 // 当前/即将开始的波次；准备阶段显示下一波
     int   totalWaves = config::kTotalWaves;
-    bool  allWavesCleared = false;    // 第 5 波清空后由 WaveManager 置位
-    bool  endless = false;            // 无尽模式：通关后继续，波次无限上升
+    bool  allWavesCleared = false;    // 经典 8 波扩展接口使用；现入口恒为 false
+    bool  endless = false;            // 无尽模式：波次无限上升
     int   speedLevel = 1;             // 游戏速度 1×/2×/3×/5×
 
     // ---- 资源 ---------------------------------------------------------------

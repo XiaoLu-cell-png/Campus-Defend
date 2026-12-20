@@ -39,6 +39,12 @@ public:
 
     // 抄袭作弊：随机让部分存活怪隐身（需减速 / 题 AOE 显形）。
     void markInvisibleRandom(float fraction);
+    // 本波后续刷出的怪按比例隐身。波次开始的那一刻通常还没有怪，
+    // 只对“当前存活怪”标记会让事件完全落空，所以需要一个刷怪期开关。
+    // 传 0 关闭；由 CheatEvent 在波次结束时清除。
+    void setInvisibleSpawnFraction(float fraction) {
+        invisibleSpawnFraction_ = fraction;
+    }
     // 替考风波：刷新一只双倍血量、击杀掉落高级塔的变异 BOSS。
     int spawnSubstituteBoss(int route);
 
@@ -92,6 +98,7 @@ private:
     int nextId_ = 1;
     int level_ = 1;
     float time_ = 0.0f;
+    float invisibleSpawnFraction_ = 0.0f;
     bool bossEnrageAnnounced_ = false;
     bool bossSummoned_ = false;
 };

@@ -30,6 +30,7 @@ cl /nologo /std:c++17 /EHsc /utf-8 /W3 /permissive- /DNOMINMAX /D_CRT_SECURE_NO_
   src\core\Map.cpp ^
   src\core\MapRenderer.cpp ^
   src\core\Game.cpp ^
+  src\core\EventSystem.cpp ^
   src\core\Sound.cpp ^
   src\tower\TowerCatalog.cpp ^
   src\tower\Tower.cpp ^
@@ -41,6 +42,7 @@ cl /nologo /std:c++17 /EHsc /utf-8 /W3 /permissive- /DNOMINMAX /D_CRT_SECURE_NO_
   src\monster\MonsterDraw.cpp ^
   src\ui\WaveManager.cpp ^
   src\ui\UI.cpp ^
+  src\ui\ProfileStore.cpp ^
   /Fo:build\obj\ /Fd:build\CampusWordDefense.pdb ^
   /Fe:build\CampusWordDefense.exe ^
   /link /SUBSYSTEM:WINDOWS /MANIFEST:EMBED /MANIFESTINPUT:app.manifest ^

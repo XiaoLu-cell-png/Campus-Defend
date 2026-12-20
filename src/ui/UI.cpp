@@ -105,9 +105,10 @@ std::uint32_t fgFor(bool active) {
 // =============================================================================
 void UI::draw(Renderer& renderer, const GameState& state, const Map& map,
               const TowerManager& towers, const WaveManager& waves,
-              const Vec2& mouse, float time) {
+              const Vec2& mouse, float time, const ProfileData& profile,
+              const std::wstring& profileNotice) {
     if (state.phase == Phase::Ready) {
-        drawStartScreen(renderer, state, time);
+        drawStartScreen(renderer, state, time, profile, profileNotice);
         return;
     }
 
@@ -123,7 +124,7 @@ void UI::draw(Renderer& renderer, const GameState& state, const Map& map,
         drawPauseScreen(renderer, state, time);
     }
     if (state.phase == Phase::Won || state.phase == Phase::Lost) {
-        drawResultScreen(renderer, state, time);
+        drawResultScreen(renderer, state, time, profile, profileNotice);
     }
     if (state.helpOpen) {
         drawHelpOverlay(renderer, state, time);
@@ -931,7 +932,8 @@ void UI::drawEventHUD(Renderer& renderer, const GameState& state, float time) {
 //  开始 / 结算 / 暂停 / 帮助
 // =============================================================================
 void UI::drawStartScreen(Renderer& renderer, const GameState& state,
-                         float time) {
+                         float time, const ProfileData& profile,
+                         const std::wstring& profileNotice) {
     (void)state;
     // 1) 夜空渐变底：深靛蓝 → 墨绿夜蓝
     renderer.gradientRect({0.0f, 0.0f, kW, kH}, 0xFF081120, 0xFF0F2836);
@@ -1085,6 +1087,27 @@ void UI::drawStartScreen(Renderer& renderer, const GameState& state,
                       true);
     }
 
+    // 9.5) 历史最佳（本地档案；读取失败提示不会打断开始按钮）
+    if (profile.runsCompleted > 0) {
+        const std::wstring record =
+            L"历史最佳  " + std::to_wstring(profile.bestScore) +
+            L" 分 · 最远第 " + std::to_wstring(profile.bestWave) +
+            L" 波 · 已结算 " + std::to_wstring(profile.runsCompleted) + L" 局";
+        renderer.text(record, {0.0f, 454.0f, kW, 22.0f}, 10.5f,
+                      theme::kGoldPale, TextAlign::Center, TextVAlign::Middle,
+                      theme::kFontSans, true);
+    } else {
+        renderer.text(L"历史最佳：暂无记录 — 先守住第一份答卷",
+                      {0.0f, 454.0f, kW, 22.0f}, 10.0f, theme::kInkFaint,
+                      TextAlign::Center, TextVAlign::Middle,
+                      theme::kFontSans, false);
+    }
+    if (!profileNotice.empty()) {
+        renderer.text(profileNotice, {0.0f, 478.0f, kW, 18.0f}, 8.6f,
+                      theme::kRed, TextAlign::Center, TextVAlign::Middle,
+                      theme::kFontSans, true);
+    }
+
     // 10) 开始按钮（暖金渐变 + 呼吸辉光 + 扩散光环）
     const RectF start = startRect();
     const float pulse = 0.5f + 0.5f * std::sin(time * 2.6f);
@@ -1121,7 +1144,8 @@ void UI::drawStartScreen(Renderer& renderer, const GameState& state,
 }
 
 void UI::drawResultScreen(Renderer& renderer, const GameState& state,
-                          float time) {
+                          float time, const ProfileData& profile,
+                          const std::wstring& profileNotice) {
     renderer.fillRect({0.0f, 0.0f, kW, kH}, 0xC2040A16);
     const bool won = state.phase == Phase::Won;
     const RectF card{420.0f, 138.0f, 600.0f, 480.0f};
@@ -1209,6 +1233,11 @@ void UI::drawResultScreen(Renderer& renderer, const GameState& state,
                   {card.x + 70.0f, card.y + 360.0f, 220.0f, 24.0f}, 12.0f,
                   theme::kGoldDeep, TextAlign::Left, TextVAlign::Middle,
                   theme::kFontMono, true);
+    renderer.text(L"历史最佳  " + std::to_wstring(profile.bestScore) +
+                      L" 分 · 第 " + std::to_wstring(profile.bestWave) + L" 波",
+                  {card.x + 300.0f, card.y + 360.0f, 230.0f, 24.0f}, 9.2f,
+                  theme::kInkSoft, TextAlign::Right, TextVAlign::Middle,
+                  theme::kFontSans, false);
     renderer.text(L"精英 " + std::to_wstring(state.eliteKills) + L"　·　BOSS " +
                       std::to_wstring(state.bossKills) + L"　·　总伤害 " +
                       std::to_wstring(static_cast<long long>(
@@ -1238,11 +1267,16 @@ void UI::drawResultScreen(Renderer& renderer, const GameState& state,
                            8.0f, 0x35FFFFFF);
     renderer.text(L"再来一局  R", restart, 12.5f, 0xFF2A1C08,
                   TextAlign::Center, TextVAlign::Middle, theme::kFontSans, true);
-    renderer.text(won ? L"按 R 重开一局 · 或点击无尽模式继续挑战"
-                      : L"也可以按 R 重新开始",
-                  {card.x, card.y + 462.0f, card.w, 18.0f}, 8.0f,
-                  theme::kInkFaint, TextAlign::Center,
-                  TextVAlign::Middle, theme::kFontSans, false);
+    const bool hasNotice = !profileNotice.empty();
+    renderer.text(hasNotice
+                      ? profileNotice
+                      : (won ? L"按 R 重开一局 · 或点击无尽模式继续挑战"
+                             : L"也可以按 R 重新开始"),
+                  {card.x, card.y + 462.0f, card.w, 18.0f},
+                  hasNotice ? 8.6f : 8.0f,
+                  hasNotice ? theme::kRed : theme::kInkFaint,
+                  TextAlign::Center, TextVAlign::Middle, theme::kFontSans,
+                  hasNotice);
 }
 
 void UI::drawPauseScreen(Renderer& renderer, const GameState& state,

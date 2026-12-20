@@ -11,6 +11,7 @@
 #include "../core/Map.h"
 #include "../core/Renderer.h"
 #include "GameState.h"
+#include "ProfileStore.h"
 
 namespace cwd {
 
@@ -34,7 +35,8 @@ class UI {
 public:
     void draw(Renderer& renderer, const GameState& state, const Map& map,
               const TowerManager& towers, const WaveManager& waves,
-              const Vec2& mouse, float time);
+              const Vec2& mouse, float time, const ProfileData& profile,
+              const std::wstring& profileNotice);
 
     UiAction handleClick(const Vec2& point, GameState& state, const Map& map,
                          const TowerManager& towers, const WaveManager& waves);
@@ -61,9 +63,11 @@ private:
     void drawBanners(Renderer& renderer, const GameState& state, float time);
     void drawEventHUD(Renderer& renderer, const GameState& state, float time);
     void drawStartScreen(Renderer& renderer, const GameState& state,
-                         float time);
+                         float time, const ProfileData& profile,
+                         const std::wstring& profileNotice);
     void drawResultScreen(Renderer& renderer, const GameState& state,
-                          float time);
+                          float time, const ProfileData& profile,
+                          const std::wstring& profileNotice);
     void drawPauseScreen(Renderer& renderer, const GameState& state,
                          float time);
     void drawHelpOverlay(Renderer& renderer, const GameState& state,
