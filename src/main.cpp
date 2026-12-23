@@ -1,4 +1,4 @@
-// =============================================================================
+﻿// =============================================================================
 //  main.cpp  ·  程序入口（A 模块）
 //  ---------------------------------------------------------------------------
 //  入口只做这些事：
@@ -97,6 +97,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
     const DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU |
                         WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_THICKFRAME;
 
+    //====================================五、窗口样式、大小和居中========================
     RECT workArea{};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &workArea, 0);
     const int workW = workArea.right - workArea.left;
@@ -125,7 +126,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
     int y = workArea.top + ((workArea.bottom - workArea.top) - windowH) / 2;
     if (x < 20) x = 20;
     if (y < 20) y = 20;
-
+    //=================================六、窗口标题和创建窗口===========================
     const char kTitleUtf8[] =
         "\xE6\xA0\xA1\xE5\x9B\xAD\xE6\x96\x87\xE5\xAD\x97\xE9\x98\xB2\xE7\xBA\xBF"
         " \xC2\xB7 "
@@ -142,6 +143,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
         return 1;
     }
 
+    //===============================七、创建 Game 并保护异常=====================================
     SetWindowTextW(hwnd, titleW);
     ShowWindow(hwnd, showCommand);
     UpdateWindow(hwnd);
