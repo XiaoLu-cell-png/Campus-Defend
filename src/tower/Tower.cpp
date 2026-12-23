@@ -24,6 +24,7 @@ bool Tower::upgrade() {
     ++level_;
     stats_ = upgradedTowerStats(kind_, level_ - 1);
 
+    //升级后的现有血量计算
     const int newMaxHp = std::max(1, stats_.maxHp);
     const int delta = newMaxHp - maxHp_;
     maxHp_ = newMaxHp;
@@ -41,6 +42,7 @@ bool Tower::upgrade() {
     return true;
 }
 
+//连击次数对同个单位和不同单位的计算
 void Tower::noteProgramAttack(int targetId) {
     if (targetId == programTargetId_) {
         programStacks_ = std::min(5, programStacks_ + 1);
@@ -50,9 +52,10 @@ void Tower::noteProgramAttack(int targetId) {
     }
 }
 
+
 void Tower::takeDamage(int amount) {
     if (!alive_) return;
-    int incoming = std::max(0, amount);
+    int incoming = std::max(0, amount);//伤害量计算
     // 护盾先吸收伤害，剩余才扣血。
     if (shield_ > 0) {
         const int absorbed = std::min(shield_, incoming);

@@ -286,8 +286,8 @@ std::array<TowerStats, kKindCount> buildCatalog() {
         s.name = L"程序塔";
         s.role = L"极速 · 三连发";
         s.shortHint = L"0.22 秒一轮，基础三连发；升级 +1 发、每发 +2 伤害";
-        s.description = L"0.22 秒一轮的高速弹幕，基础一次三连发；每次升级额外 +1 发，并让每发基础伤害 +2。连续攻击同一目标时，每层 +3 伤害，最多叠 5 层，换目标重置。";
-        s.damage = 6.0f;
+        s.description = L"0.22 秒一轮的高速弹幕，基础一次三连发；每次升级额外 +1 发，并让每发基础伤害 +2。连续攻击同一目标时，每层 +5 伤害，最多叠 5 层，换目标重置。";
+        s.damage = 8.0f;
         s.interval = 0.22f;
         s.rangeCells = 2.7f;
         s.programShots = 3;
@@ -316,7 +316,7 @@ TowerStats upgradedTowerStats(TowerKind kind, int upgradeCount) {
         return s;
     }
 
-    // 所有合成塔共有的成长：每级 +10% 最大耐久，避免升级后反而更脆。
+    // 所有合成塔共有的成长：每级 +10% 最大耐久，避免升级后反而更脆。（近似函数）
     s.maxHp = static_cast<int>(std::lround(s.maxHp * (1.0f + 0.10f * upgradeCount)));
 
     switch (kind) {

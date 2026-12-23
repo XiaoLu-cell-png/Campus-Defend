@@ -83,7 +83,7 @@ struct TowerStats {
 
     bool aura = false;
     bool globalAura = false;
-    bool chain = false;
+    bool chain = false;//光束攻击
     bool generatesPoints = false;
 
     float auraBonus = 0.0f;     // 增伤比例（光环塔）
@@ -111,7 +111,7 @@ struct MergeRecipe {
 // 所有塔的静态资料
 const TowerStats& towerStats(TowerKind kind);
 
-// 合成塔在指定升级次数（0..3）下的实例数值。
+// 合成塔在指定升级次数（0...3）下的实例数值。
 // 0 = 刚合体，1/2/3 = 已升级次数。
 TowerStats upgradedTowerStats(TowerKind kind, int upgradeCount);
 

@@ -24,12 +24,12 @@ struct GameState;
 
 // 抛射物：记录目标 id，飞行途中持续追踪；目标提前死亡则飞向最后位置。
 struct Projectile {
-    bool active = true;
-    int targetId = -1;
-    TowerKind kind = TowerKind::Math;
-    Vec2 pos{};
-    Vec2 prev{};
-    Vec2 targetPos{};
+    bool active = true;//子弹存活情况
+    int targetId = -1;//锁定目标
+    TowerKind kind = TowerKind::Math;//发射塔类型
+    Vec2 pos{};//子弹当前坐标
+    Vec2 prev{};//子弹上一帧坐标
+    Vec2 targetPos{};//子弹飞向位置
     float speed = 480.0f;
     float damage = 0.0f;
     // >0 时按目标最大生命值结算（题库/真题），忽略 damage。
@@ -47,8 +47,8 @@ struct Projectile {
     bool critical = false;
     bool fromSky = false;         // 真题：从天而降的导弹
     int  level = 1;               // 发射时塔的等级，用于升级变化的弹道
-    float life = 0.0f;
-    float maxLife = 3.0f;
+    float life = 0.0f;//子弹飞行时间
+    float maxLife = 3.0f;//子弹最长飞行时间
 };
 
 // 算法塔的连锁光束
@@ -107,21 +107,21 @@ private:
     Tower* addTower(Map& map, TowerKind kind, const Cell& cell);
     void removeTowerAt(const Cell& cell, Map& map, bool releaseCell);
     void fire(Tower& tower, MonsterManager& monsters, const Map& map,
-              GameState& state, Effects& effects);
+              GameState& state, Effects& effects);//攻击与弹道
     void fireBeam(Tower& tower, int primaryId, MonsterManager& monsters,
                   const Map& map, GameState& state, Effects& effects);
     void updateProjectiles(float dt, MonsterManager& monsters,
                            GameState& state, Effects& effects);
     void updateUtility(float dt, Map& map, MonsterManager& monsters,
                        GameState& state, Effects& effects);
-    float auraMultiplierFor(const Tower& tower, const Map& map) const;
+    float auraMultiplierFor(const Tower& tower, const Map& map) const;//增益计算
     float defenseMultiplierFor(const Tower& tower, const Map& map) const;
-    int bestTarget(const Tower& tower, const MonsterManager& monsters) const;
+    int bestTarget(const Tower& tower, const MonsterManager& monsters) const;//索敌机制
     int nearestTarget(const Tower& tower, const MonsterManager& monsters,
-                      int excludeId = -1) const;
+                      int excludeId = -1) const;//最近目标
     // 题库/真题专用：BOSS > 小BOSS > 普通怪，同档优先当前血量更多者。
     int priorityTarget(const Tower& tower,
-                       const MonsterManager& monsters) const;
+                       const MonsterManager& monsters) const;//优先敌
     std::vector<int> nearestTargets(const Tower& tower,
                                     const MonsterManager& monsters,
                                     int maxCount) const;

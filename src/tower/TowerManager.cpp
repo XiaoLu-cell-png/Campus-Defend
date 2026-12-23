@@ -40,7 +40,7 @@ float projectileSpeed(TowerKind kind) {
 }
 
 } // namespace
-
+//重开一局清空上一局所有塔
 void TowerManager::reset(Map& map) {
     for (const auto& tower : towers_) {
         if (tower) map.occupy(tower->cell(), false);
@@ -52,7 +52,7 @@ void TowerManager::reset(Map& map) {
     inspirationAccum_ = 0.0f;
     time_ = 0.0f;
 }
-
+//使用到智能指针生成函数make_unique(类似new，但会自动释放堆空间内存)
 Tower* TowerManager::addTower(Map& map, TowerKind kind, const Cell& cell) {
     towers_.push_back(std::make_unique<Tower>(nextId_++, kind, cell));
     Tower* tower = towers_.back().get();
@@ -79,13 +79,13 @@ bool TowerManager::place(Map& map, const Cell& cell, TowerKind kind,
         state.toast(L"塔位已达上限");
         return false;
     }
-
+    //不能放塔的情况全排除
     const int cost = towerCost(kind);
     if (state.points < cost) {
         state.toast(L"灵感不足：需要 " + std::to_wstring(cost) +
-                    L"，当前 " + std::to_wstring(state.points));
+            L"，当前 " + std::to_wstring(state.points));
         return false;
-    }
+    }//放塔花费
 
     state.points -= cost;
     Tower* tower = addTower(map, kind, cell);
@@ -94,13 +94,13 @@ bool TowerManager::place(Map& map, const Cell& cell, TowerKind kind,
     state.selectedCell = cell;
     state.buildKind = kind; // 保持建造模式，方便连续放同类塔
 
-    const Vec2 pos = tower->center(map);
+    const Vec2 pos = tower->center(map);//取像素中心作为特效中心
     effects.ring(pos, 6.0f, config::kCell * 0.74f,
-                 withAlpha(towerColor(kind), 0.8f), 0.45f, 2.0f);
-    effects.burst(pos, towerColor(kind), 8, 70.0f);
+                 withAlpha(towerColor(kind), 0.8f), 0.45f, 2.0f);//放塔后的光晕特效
+    effects.burst(pos, towerColor(kind), 8, 70.0f);//光晕扩散特效
     effects.floatingText({pos.x, pos.y - 26.0f}, L"-" + std::to_wstring(cost),
-                         theme::kInkSoft, 11.0f, 22.0f);
-    sound::placeTower();
+                         theme::kInkSoft, 11.0f, 22.0f);//字符飘动特效
+    sound::placeTower();//放塔声音
     return true;
 }
 
@@ -109,13 +109,13 @@ bool TowerManager::sell(Map& map, const Cell& cell, GameState& state,
     Tower* tower = find(cell);
     if (!tower) return false;
 
-    const int refund = static_cast<int>(tower->sellValue() * 0.6f);
+    const int refund = static_cast<int>(tower->sellValue() * 0.6f);//铲塔返回灵感数
     const Vec2 pos = tower->center(map);
     const std::wstring name = tower->name();
     state.points += refund;
     state.selectedCell = {-1, -1};
-    removeTowerAt(cell, map, true);
-
+    removeTowerAt(cell, map, true);//原有塔移除
+    //产塔特效
     effects.ring(pos, 5.0f, 42.0f, 0xC08F7A55, 0.35f, 1.5f);
     effects.burst(pos, theme::kInkFaint, 5, 45.0f);
     effects.floatingText({pos.x, pos.y - 22.0f}, L"+" + std::to_wstring(refund),
@@ -127,7 +127,7 @@ bool TowerManager::sell(Map& map, const Cell& cell, GameState& state,
 }
 
 bool TowerManager::upgrade(Map& map, const Cell& cell, GameState& state,
-                           Effects& effects) {
+                           Effects& effects) {//排除无法升级的情况
     Tower* tower = find(cell);
     if (!tower) return false;
     if (!tower->isMerged()) {
@@ -163,11 +163,12 @@ bool TowerManager::upgrade(Map& map, const Cell& cell, GameState& state,
     return true;
 }
 
+//游戏核心机制：塔的合体
 bool TowerManager::canMerge(const Cell& a, const Cell& b) const {
-    if (!a.valid() || !b.valid() || !adjacent(a, b)) return false;
+    if (!a.valid() || !b.valid() || !adjacent(a, b)) return false;//valid()仅仅判断塔坐标是否为负
     const Tower* first = find(a);
     const Tower* second = find(b);
-    if (!first || !second || !first->alive() || !second->alive()) return false;
+    if (!first || !second || !first->alive() || !second->alive()) return false;//缩小查找范围，要求在9*16地图中且均存活
     if (first->level() > 1 || second->level() > 1) return false;
     TowerKind result = TowerKind::None;
     return findMerge(first->kind(), second->kind(), result);
@@ -186,7 +187,7 @@ bool TowerManager::tryMerge(Map& map, const Cell& a, const Cell& b,
     if (!first || !second) {
         state.toast(L"请在两个相邻的塔之间合体");
         return false;
-    }
+    }//基础塔不能升级，这个函数暂时冗余
     if (first->level() > 1 || second->level() > 1) {
         state.toast(L"已升级的塔不能参与合体，升级投入会损失");
         return false;
@@ -212,18 +213,18 @@ bool TowerManager::tryMerge(Map& map, const Cell& a, const Cell& b,
     state.selectedCell = a;
     state.buildKind = TowerKind::None;
 
-    state.mergeBanner = formulaText + L"　合体成功";
-    state.mergeBannerTimer = 2.8f;
+    state.mergeBanner = formulaText + L"　合体成功";//合成提示词
+    state.mergeBannerTimer = 2.8f;//提示词显示时长
     state.toast(L"获得 " + towerName(result));
     effects.mergeBurst(pos);
-    effects.screenShake(2.2f, 0.22f);
+    effects.screenShake(2.2f, 0.22f);//屏幕震颤
     sound::merge();
     return true;
 }
 
 Tower* TowerManager::find(const Cell& cell) {
     for (auto& tower : towers_) {
-        if (tower && tower->cell() == cell) return tower.get();
+        if (tower && tower->cell() == cell) return tower.get();//get()是unique_prt的一个成员函数，返回保留的原始指针
     }
     return nullptr;
 }
@@ -233,7 +234,7 @@ const Tower* TowerManager::find(const Cell& cell) const {
         if (tower && tower->cell() == cell) return tower.get();
     }
     return nullptr;
-}
+}//重载
 
 void TowerManager::removeTowerAt(const Cell& cell, Map& map,
                                  bool releaseCell) {
@@ -241,12 +242,12 @@ void TowerManager::removeTowerAt(const Cell& cell, Map& map,
         towers_.begin(), towers_.end(),
         [&cell](const std::unique_ptr<Tower>& tower) {
             return tower && tower->cell() == cell;
-        });
+        });//lambda表达式设置查找条件
     if (it == towers_.end()) return;
-    if (releaseCell) map.occupy(cell, false);
+    if (releaseCell) map.occupy(cell, false);//铲塔后将原有塔指针以及当前方格占有情况重置
     towers_.erase(it);
 }
-
+//增伤计算
 float TowerManager::auraMultiplierFor(const Tower& tower, const Map& map) const {
     float bonus = 0.0f;
     const Vec2 center = tower.center(map);
@@ -279,14 +280,18 @@ float TowerManager::defenseMultiplierFor(const Tower& tower,
     }
     return std::max(0.4f, 1.0f - reduction);
 }
-
+/*1. 算塔的射程（格 → 像素）
+2. 如果射程小于等于 0，返回“没有目标”
+3. 算塔中心的屏幕坐标
+4. 在怪物列表里找射程内、最靠近终点的一只怪
+5. 找到就返回它的 ID，没找到就返回 - 1*/
 int TowerManager::bestTarget(const Tower& tower,
                              const MonsterManager& monsters) const {
     const float range = tower.stats().rangeCells * config::kCell;
-    if (range <= 0.0f) return -1;
+    if (range <= 0.0f) return -1;//无效怪-1
     const Vec2 pos{
         config::kMapX + (tower.cell().c + 0.5f) * config::kCell,
-        config::kMapY + (tower.cell().r + 0.5f) * config::kCell};
+        config::kMapY + (tower.cell().r + 0.5f) * config::kCell};//+0.5f就是以塔中心为参照
     const Monster* target = monsters.bestTargetInRange(pos, range);
     return target ? target->id() : -1;
 }
@@ -361,7 +366,7 @@ std::vector<int> TowerManager::nearestTargets(const Tower& tower,
     }
     return result;
 }
-
+//所有索敌机制的汇总
 void TowerManager::fire(Tower& tower, MonsterManager& monsters, const Map& map,
                         GameState& state, Effects& effects) {
     const auto& s = tower.stats();
@@ -377,10 +382,10 @@ void TowerManager::fire(Tower& tower, MonsterManager& monsters, const Map& map,
     // 题库 / 真题：全图自动索敌；优先 BOSS、小 BOSS，再打当前血量最多的怪。
     if (s.globalRange) {
         targetId = priorityTarget(tower, monsters);
-    } else if (state.focusTargetId >= 0) {
+    } else if (state.focusTargetId >= 0) {//瞄准镜手动锁敌
         const Monster* focused = monsters.find(state.focusTargetId);
         if (focused && focused->alive()) {
-            const float range = s.rangeCells * config::kCell;
+            const float range = s.rangeCells * config::kCell;//格子转像素
             if (distance(tower.center(map), focused->position()) <= range) {
                 targetId = focused->id();
             }
@@ -396,7 +401,7 @@ void TowerManager::fire(Tower& tower, MonsterManager& monsters, const Map& map,
     tower.onAttack();
     tower.setCooldown(s.interval);
 
-    if (s.chain) {
+    if (s.chain) {//算法塔专属弹道
         fireBeam(tower, targetId, monsters, map, state, effects);
         return;
     }
@@ -443,9 +448,9 @@ void TowerManager::fire(Tower& tower, MonsterManager& monsters, const Map& map,
 
     if (tower.kind() == TowerKind::Program) {
         const int stacks = tower.programStacksFor(targetId);
-        // 连续命中同一主目标：每层 +3 伤害，最多 5 层（+15）。
+        // 连续命中同一主目标：每层 +5 伤害，最多 5 层（+25）。
         const float primaryDamage = damageAgainst(
-            *target, s.damage + 3.0f * static_cast<float>(stacks));
+            *target, s.damage + 5.0f * static_cast<float>(stacks));
 
         // 先收集候选目标；但真正的“发数”固定为 programShots。
         // 目标不足时循环回主目标，保证单怪也能打出完整三连发/四连发/五连发/六连发。
