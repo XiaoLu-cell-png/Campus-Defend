@@ -2,7 +2,7 @@
 //  MonsterDraw.cpp  ·  怪物绘制（C 模块）
 //  ---------------------------------------------------------------------------
 //  怪物也是一枚“字块”：
-//      米白圆牌 + 学科色描边 + 宋体怪字；
+//      米白圆牌 + 学科色描边 + 微软雅黑怪字；
 //      BOSS 更大、带尖刺王冠；减速/眩晕用极小的角标提示。
 // =============================================================================
 #include "MonsterManager.h"
@@ -92,7 +92,7 @@ void MonsterManager::draw(Renderer& renderer, const Map& map, int focusTargetId,
                           theme::kFontSans, true);
         }
 
-        // BOSS 半血狂暴：红色呼吸环
+        // BOSS 血量降到 40% 以下后的狂暴状态：红色呼吸环
         if (monster.enraged()) {
             const float pulse = 0.5f + 0.5f * std::sin(time * 8.0f);
             renderer.strokeCircle(p, r + 6.0f + pulse * 5.0f,

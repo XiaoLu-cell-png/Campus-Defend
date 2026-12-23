@@ -2,9 +2,11 @@
 //  TowerManager.cpp  ·  建造、合体、光环、索敌、弹道结算
 //  ---------------------------------------------------------------------------
 //  关键规则（答辩可讲）：
-//      · 索敌选“路径进度最大”的怪，而不是最近的怪，能显著减少漏怪；
-//      · 光环先算倍率，再乘学科克制，最终伤害 = 基础 × 光环 × 克制；
-//      · 合体不花钱，但两座塔必须四邻且配方命中，合体后占格不变；
+//      · 常规索敌优先打“路径进度最大”的怪，而不是最近的怪，能减少漏怪；
+//        全图塔（题库/真题）另按 BOSS / 小 BOSS / 生命+护盾优先级选目标；
+//      · 普通弹道/算法光束伤害 = 基础 × 光环 × 学科克制 × 舞台加成；
+//        题库/真题按目标最大生命百分比结算，不走这套倍率；
+//      · 合体不花钱，但两座塔必须四邻且配方命中，合成后两塔替换为一塔并占一格；
 //      · 目标提前死亡时，弹道飞向最后记录位置，不会凭空消失。
 // =============================================================================
 #include "TowerManager.h"
@@ -47,7 +49,6 @@ void TowerManager::reset(Map& map) {
     }
     towers_.clear();
     projectiles_.clear();
-    beams_.clear();
     nextId_ = 1;
     inspirationAccum_ = 0.0f;
     time_ = 0.0f;
@@ -267,7 +268,7 @@ float TowerManager::auraMultiplierFor(const Tower& tower, const Map& map) const 
 
 float TowerManager::defenseMultiplierFor(const Tower& tower,
                                          const Map& map) const {
-    // 体测塔的减伤光环：周围塔受到的怪物伤害按比例降低，叠加后最多减到 60%。
+    // 体/体测塔的减伤光环：周围塔受到的怪物伤害倍率最低压到 40%（即最多减伤 60%）。
     float reduction = 0.0f;
     const Vec2 center = tower.center(map);
     for (const auto& other : towers_) {
@@ -379,7 +380,7 @@ void TowerManager::fire(Tower& tower, MonsterManager& monsters, const Map& map,
     if (!hasEffect) return;
 
     int targetId = -1;
-    // 题库 / 真题：全图自动索敌；优先 BOSS、小 BOSS，再打当前血量最多的怪。
+    // 题库 / 真题：全图自动索敌；优先 BOSS、小 BOSS，再打当前生命+护盾最多的怪。
     if (s.globalRange) {
         targetId = priorityTarget(tower, monsters);
     } else if (state.focusTargetId >= 0) {//瞄准镜手动锁敌
@@ -582,12 +583,6 @@ void TowerManager::update(float dt, Map& map, MonsterManager& monsters,
 
     updateUtility(dt, map, monsters, state, effects);
     updateProjectiles(dt, monsters, state, effects);
-
-    // 光束只保留 0.22 秒；Effects 已单独绘制，这里清掉占位数据即可。
-    for (auto& beam : beams_) beam.life -= dt;
-    beams_.erase(std::remove_if(beams_.begin(), beams_.end(),
-                                [](const Beam& b) { return b.life <= 0.0f; }),
-                 beams_.end());
 }
 
 void TowerManager::updateUtility(float dt, Map& map, MonsterManager& monsters,
@@ -843,7 +838,7 @@ void TowerManager::shuffleAllTowers(Map& map, GameState& state,
     }
     if (kinds.empty()) return;
 
-    // 收集所有可建草地。
+    // 收集所有可建格（草地与舞台；此时塔的占位已先释放）。
     std::vector<Cell> cells;
     for (int r = 0; r < map.rows(); ++r) {
         for (int c = 0; c < map.cols(); ++c) {

@@ -35,3 +35,8 @@ x86/
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# 运行期档案（build/ 已忽略；便携模式下 exe 同目录也会生成）
+profile.ini
+profile.ini.*
+*.probe

@@ -1,16 +1,18 @@
 // =============================================================================
-//  UI.h  ·  HUD、塔卡、开始/结算/帮助界面（D 模块）
+//  UI.h  ·  HUD、塔卡、开始/暂停/结算/帮助界面（D 模块）
 //  ---------------------------------------------------------------------------
-//  D 模块的原则（PPT 第 16-17 页）：
-//      · UI 只读 const GameState&，不直接扣血/加分；
-//      · 画面上一个 if 都不做胜负判断，只认 phase；
-//      · 点击只返回“意图”（UiAction），由 Game 统一执行。
+//  界面层约定：
+//      · 绘制接收 const GameState&，不直接扣血/加分/改波次；
+//      · 点击处理会修改 buildKind/tool/selectedCell、helpOpen 等交互状态，
+//        并返回 UiAction；真正的规则动作由 Game 统一执行；
+//      · 胜负层只由 GameState::phase 决定，不在界面里按分数/耐久推断。
 // =============================================================================
 #pragma once
 
 #include "../core/Map.h"
 #include "../core/Renderer.h"
 #include "GameState.h"
+#include "ProfileStore.h"
 
 namespace cwd {
 
@@ -34,7 +36,8 @@ class UI {
 public:
     void draw(Renderer& renderer, const GameState& state, const Map& map,
               const TowerManager& towers, const WaveManager& waves,
-              const Vec2& mouse, float time);
+              const Vec2& mouse, float time, const ProfileData& profile,
+              const std::wstring& profileNotice);
 
     UiAction handleClick(const Vec2& point, GameState& state, const Map& map,
                          const TowerManager& towers, const WaveManager& waves);
@@ -61,9 +64,11 @@ private:
     void drawBanners(Renderer& renderer, const GameState& state, float time);
     void drawEventHUD(Renderer& renderer, const GameState& state, float time);
     void drawStartScreen(Renderer& renderer, const GameState& state,
-                         float time);
+                         float time, const ProfileData& profile,
+                         const std::wstring& profileNotice);
     void drawResultScreen(Renderer& renderer, const GameState& state,
-                          float time);
+                          float time, const ProfileData& profile,
+                          const std::wstring& profileNotice);
     void drawPauseScreen(Renderer& renderer, const GameState& state,
                          float time);
     void drawHelpOverlay(Renderer& renderer, const GameState& state,

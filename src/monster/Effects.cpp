@@ -391,7 +391,7 @@ void Effects::draw(Renderer& renderer, float time) const {
     for (const auto& t : texts_) {
         const float alpha = std::clamp(t.life / t.maxLife, 0.0f, 1.0f);
         const float wobble = std::sin((1.0f - alpha) * 9.0f + time) * 1.2f;
-        // 伤害飘字用宋体粗体；学科打击特效改用等宽字体，两者一眼可分。
+        // 伤害飘字用微软雅黑粗体；学科打击特效改用等宽字体，两者一眼可分。
         const wchar_t* family = t.family
                                      ? t.family
                                      : (t.effectStyle ? theme::kFontMono

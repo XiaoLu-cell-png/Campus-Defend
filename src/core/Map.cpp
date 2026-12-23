@@ -9,9 +9,6 @@
 #include <cmath>
 
 namespace cwd {
-namespace {
-
-} // namespace
 
 Map::Map() {
     reset();
@@ -140,8 +137,8 @@ void Map::buildPath() {
     pathLength_.clear();
 
     // 两条 S 形进攻路线，覆盖全图，终点分别是左下、右下两份答卷：
-    //   0 号主路 —— 上方入口，蛇形向下，汇入右下答卷 {10,17}；
-    //   1 号侧路 —— 上方入口，蛇形向下，汇入左下答卷 {10,0}。
+    //   0 号主路 —— 上方入口，蛇形向下，汇入右下答卷 {9,17}；
+    //   1 号侧路 —— 上方入口，蛇形向下，汇入左下答卷 {9,0}。
     waypoints_ = {
         {{0, 1}, {2, 1}, {2, 6}, {4, 6}, {4, 10}, {7, 10}, {7, 14}, {9, 14}, {9, 17}},
         {{0, 16}, {2, 16}, {2, 11}, {5, 11}, {5, 7}, {8, 7}, {8, 3}, {9, 3}, {9, 0}}
@@ -260,19 +257,6 @@ int Map::distanceToRoad(const Cell& cell) const {
                         std::abs(end.r - cell.r) + std::abs(end.c - cell.c));
     }
     return best;
-}
-
-bool Map::nearRoad(const Cell& cell, int radiusCells) const {
-    return distanceToRoad(cell) <= radiusCells;
-}
-
-float Map::RendererNoise(int r, int c, int salt) {
-    std::uint32_t h = static_cast<std::uint32_t>(r) * 374761393u +
-                      static_cast<std::uint32_t>(c) * 668265263u +
-                      static_cast<std::uint32_t>(salt) * 2246822519u;
-    h = (h ^ (h >> 13)) * 1274126177u;
-    h ^= h >> 16;
-    return static_cast<float>(h & 0xFFFFu) / 65535.0f;
 }
 
 } // namespace cwd

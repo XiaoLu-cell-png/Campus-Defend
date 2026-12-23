@@ -29,6 +29,7 @@ void MonsterManager::reset() {
     nextId_ = 1;
     level_ = 1;
     time_ = 0.0f;
+    invisibleSpawnFraction_ = 0.0f;
     bossEnrageAnnounced_ = false;
     bossSummoned_ = false;
 }
@@ -57,6 +58,13 @@ int MonsterManager::spawn(MonsterKind kind, float hpScale, float speedScale,
     } else if (kind != MonsterKind::Boss && id >= 5 && id % 5 == 0) {
         // 每 5 只普通怪出现一只“补考精英”：更厚、更快、带一层护盾。
         monsters_.back().promoteElite();
+    }
+
+    // 抄袭作弊：事件在开波瞬间触发，此时还没有怪；因此对后续刷出的
+    // 非 BOSS 怪物继续按同一比例判定隐身。
+    if (invisibleSpawnFraction_ > 0.0f && kind != MonsterKind::Boss &&
+        Renderer::noise01(id, 7, 3) < invisibleSpawnFraction_) {
+        monsters_.back().setInvisible(true);
     }
     return id;
 }
@@ -97,7 +105,7 @@ int MonsterManager::spawnSubstituteBoss(int route) {
     const int id = nextId_++;
     const float globalHp = config::waveHpScale(level_);
     const float globalSpeed = config::waveSpeedScale(level_);
-    // 双倍血量（再乘波次成长），击杀后掉落一座高级塔。
+    // 1.8 倍血量（再乘波次成长），击杀后掉落一座高级塔。
     monsters_.emplace_back(id, MonsterKind::Boss, 1.8f * globalHp,
                            globalSpeed, route);
     monsters_.back().setDropTower(true);
@@ -155,7 +163,7 @@ void MonsterManager::updateForgetful(float dt, Effects& effects) {
         monster.setCleanseTimer(monster.cleanseTimer() - dt);
         if (monster.cleanseTimer() > 0.0f) continue;
 
-        // 大 BOSS 也周期净化；小 BOSS 半径更大、间隔更短。
+        // 大 BOSS 也会周期净化；带净化能力的失忆小 BOSS 半径更大、间隔更短。
         monster.setCleanseTimer(monster.isBoss()      ? 4.0f
                                 : monster.miniBoss() ? 2.4f
                                                      : 2.8f);
@@ -277,7 +285,7 @@ void MonsterManager::updateBoss(float dt, Map& map, GameState& state,
                          withAlpha(theme::kRed, 0.9f), 0.8f, 4.0f);
             effects.screenShake(9.0f, 0.7f);
             state.showBanner(L"挂科 BOSS · 狂暴", 2.6f);
-            state.toast(L"BOSS 血量过半，速度提升、泄漏伤害增加！", 3.0f);
+            state.toast(L"BOSS 血量降到 40%，速度提升、泄漏伤害增加！", 3.0f);
         }
         if (!bossSummoned_ && monster.hpRatio() <= 0.62f) {
             bossSummoned_ = true;

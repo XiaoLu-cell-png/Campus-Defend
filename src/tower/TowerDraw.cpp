@@ -1,9 +1,9 @@
 // =============================================================================
 //  TowerDraw.cpp  ·  塔、光环、弹道、建造预览的绘制（B 模块）
 //  ---------------------------------------------------------------------------
-//  视觉规范来自 PPT：
-//      米白卡片 + 学科色描边 + 宋体汉字，合体塔用双线金框。
-//  塔本身没有贴图，全部用 GDI+ 几何图形画出来，换电脑也不会缺资源。
+//  视觉风格：深色夜校主题
+//      深色学科卡片 + 学科色描边 + 微软雅黑汉字，合体塔叠加金框。
+//  塔本身没有贴图，全部用 Renderer 的 Direct2D 图元绘制，换电脑也不会缺资源。
 // =============================================================================
 #include "TowerManager.h"
 
@@ -431,7 +431,7 @@ void TowerManager::draw(Renderer& renderer, const Map& map,
             card, 8.0f, withAlpha(color, 0.95f),
             merged ? 2.2f + 0.28f * (form - 1) : 1.8f);
 
-        // 底部学科色带：等级越高越厚，带上的星标数量 = 当前等级。
+        // 底部学科色带：合体塔等级越高越厚；星标只画在合体塔上，数量 = 当前等级。
         const float bandH = merged ? 3.4f + 0.35f * (form - 1) : 3.4f;
         const float bandY = card.bottom() - 4.4f - bandH;
         renderer.fillRoundRect({card.x + 5.0f, bandY, card.w - 10.0f, bandH},
@@ -889,19 +889,12 @@ void TowerManager::draw(Renderer& renderer, const Map& map,
                 break;
         }
     }
-
-    // ---------------------------------------------------------------------
-    // 5. 算法塔的存档光束（Effects 也画，但这里保留一层更锐利的内线）
-    // ---------------------------------------------------------------------
-    for (const auto& b : beams_) {
-        const float t = std::max(0.0f, b.life / b.maxLife);
-        renderer.line(b.a, b.b, withAlpha(b.color, t * 0.9f), b.width);
-    }
 }
 
 void TowerManager::drawGhost(Renderer& renderer, const Map& map,
                              const GameState& state, float time) const {
-    if (!isBaseTower(state.buildKind)) return;    if (!state.hoverCell.valid()) return;
+    if (!isBaseTower(state.buildKind)) return;
+    if (!state.hoverCell.valid()) return;
 
     const TowerKind kind = state.buildKind;
     const Cell cell = state.hoverCell;

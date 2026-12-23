@@ -31,7 +31,8 @@ public:
     bool skipPreparation(GameState& state, MonsterManager& monsters,
                          Effects& effects, const Map& map);
 
-    // 无尽模式：通关结算后继续，从第 9 波起无限刷。
+    // 经典 8 波通关后继续无尽；当前主流程启动即进入无尽模式，本入口作为
+    // 后续“经典模式”扩展接口保留，尚未从菜单开放。
     void startEndless(GameState& state);
 
     // 宿舍断网：封锁当前波某条路线（移除该路线所有刷怪组）。

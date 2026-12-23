@@ -1,8 +1,8 @@
 // =============================================================================
 //  Game.cpp  ·  主循环、输入、编排（A 模块）
 //  ---------------------------------------------------------------------------
-//  一帧的顺序（对应 PPT 第 10 页）：
-//      handleInput → map/占位 → wave → monsters → towers → checkEnd → render
+//  一帧的顺序：
+//      handleInput → update（波次 → 怪物 → 塔 → 特效 → 事件/成就 → 掉落 → 结算）→ render
 //  所有连续量乘 dt，离散事件（开波、扣耐久、死亡）只触发一次。
 // =============================================================================
 #include "Game.h"
@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <exception>
 #include <string>
 #include <thread>
 
@@ -42,6 +43,12 @@ bool Game::init(HWND hwnd) {
     hwnd_ = hwnd;
     if (!renderer_.ok()) return false;
 
+    // 档案必须在首帧绘制前载入，开始界面才能直接显示历史最佳。
+    profileNotice_.clear();
+    profile_.load();
+    profileNotice_ = profile_.lastWarning();
+    sound::setMuted(profile_.data().muted);
+
     resetSession(false);
     time_ = 0.0f;
     quit_ = false;
@@ -56,7 +63,9 @@ void Game::resetSession(bool startImmediately) {
     towers_.reset(map_);
     monsters_.reset();
     effects_.reset();
+    events_.reset();
     waves_.reset(state_);
+    prevInPrep_ = state_.inPrep;
 
     state_.buildKind = TowerKind::None;
     state_.selectedCell = {-1, -1};
@@ -123,7 +132,8 @@ int Game::run() {
             static_cast<double>(frequency.QuadPart);
         lastCounter = counter;
 
-        float dt = static_cast<float>(std::clamp(elapsed, 0.0, 0.05));
+        float dt = static_cast<float>(
+            std::clamp(elapsed, 0.0, static_cast<double>(config::kMaxFrameDt)));
 
         handleInput();
         update(dt);
@@ -137,7 +147,7 @@ int Game::run() {
             fpsTimer_ = 0.0f;
         }
 
-        // 60 FPS 上限：不忙等，余量用 1ms 睡眠补齐。
+        // 目标 144 FPS：不忙等，余量用 1ms 睡眠补齐；绘制跑不满时不强行等待。
         double spent = nowSeconds() - now;
         while (spent < kTargetFrame) {
             const double remain = kTargetFrame - spent;
@@ -202,6 +212,9 @@ void Game::handleInput() {
     mouse_ = cursorToCanvas(cursor);
 
     const bool focused = GetForegroundWindow() == hwnd_;
+    // Alt 组合键不当作游戏快捷键：例如 Alt+F4 关窗口时不能顺带切换静音。
+    const bool altDown = (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
+    const bool shortcuts = focused && !altDown;
     const bool left = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
     const bool right = (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0;
     const bool leftPressed = focused && left && !prevLeft_;
@@ -212,40 +225,51 @@ void Game::handleInput() {
     syncHover();
 
     // 键盘：R 重开、Esc 返回上一层。（空格暂停 / H 帮助已取消）
-    if (keyPressed('R', prevR_)) {
+    if (shortcuts && keyPressed('R', prevR_)) {
         resetSession(true);
     }
-    if (keyPressed(VK_RETURN, prevEnter_)) {
+    if (shortcuts && keyPressed(VK_RETURN, prevEnter_)) {
         if (state_.phase == Phase::Ready || state_.phase == Phase::Won ||
             state_.phase == Phase::Lost) {
             startGame();
         }
     }
-    if (keyPressed(VK_F3, prevF3_)) {
+    if (shortcuts && keyPressed(VK_F3, prevF3_)) {
         showFps_ = !showFps_;
     }
-    if (keyPressed(VK_F4, prevF4_)) {
+    if (shortcuts && keyPressed(VK_F4, prevF4_)) {
         const bool muted = !sound::isMuted();
         sound::setMuted(muted);
-        state_.toast(muted ? L"音效已关闭（按 F4 开启）" : L"音效已开启", 1.6f);
+        profile_.setMuted(muted);
+        if (saveProfile()) {
+            state_.toast(muted ? L"音效已关闭（按 F4 开启）" : L"音效已开启", 1.6f);
+        } else {
+            state_.toast(muted ? L"音效已关闭，但设置保存失败"
+                               : L"音效已开启，但设置保存失败",
+                         2.2f);
+        }
     }
-    if (keyPressed('F', prevF_)) {
+    if (shortcuts && keyPressed('F', prevF_)) {
         state_.speedLevel = (state_.speedLevel % 4) + 1;
         state_.toast(L"游戏速度 ×" + std::to_wstring(speedMultiplier(state_.speedLevel)), 1.4f);
     }
-    // 论文查重：Y 接受 / N 拒绝。
-    if (state_.plagiarismOffer) {
-        if (keyPressed('Y', prevY_)) {
-            state_.plagiarismOffer = false;
-            state_.nextWaveDoubled = 1;
-            state_.toast(L"接受挑战：下一波怪物翻倍，30 秒内清空 +10 耐久", 3.2f);
-        } else if (keyPressed('N', prevN_)) {
-            state_.plagiarismOffer = false;
-            state_.eventType = EventType::None;
-            state_.toast(L"拒绝了论文查重挑战", 2.0f);
+    // 验收演示：战斗中/准备阶段按 F6 为下一波预约随机事件（循环六种）。
+    if (shortcuts && keyPressed(VK_F6, prevF6_)) {
+        if (state_.phase == Phase::Running && !state_.helpOpen) {
+            events_.queueDemoEvent(state_);
         }
     }
-    if (keyPressed(VK_ESCAPE, prevEsc_)) {
+    // 论文查重：Y 接受 / N 拒绝，具体状态迁移交给对应事件类。
+    if (shortcuts && state_.plagiarismOffer) {
+        EventContext eventsCtx{state_, waves_, monsters_, towers_, map_,
+                               effects_};
+        if (keyPressed('Y', prevY_)) {
+            events_.onChoice(true, eventsCtx);
+        } else if (keyPressed('N', prevN_)) {
+            events_.onChoice(false, eventsCtx);
+        }
+    }
+    if (shortcuts && keyPressed(VK_ESCAPE, prevEsc_)) {
         if (state_.helpOpen) {
             state_.helpOpen = false;
         } else if (state_.phase == Phase::Running) {
@@ -426,35 +450,26 @@ void Game::update(float dt) {
 
     state_.elapsed += dt;
 
-    // 加速只作用于模拟，不影响 HUD 计时与视觉动画。
+    // 加速只乘模拟 dt；提示/横幅计时与界面动画仍用真实 dt，
+    // 但波次倒计时属于模拟，会随倍速一起加快。
     const float sdt = dt * static_cast<float>(speedMultiplier(state_.speedLevel));
     waves_.update(sdt, state_, monsters_, effects_, map_);
     monsters_.update(sdt, map_, state_, effects_, towers_);
     towers_.update(sdt, map_, monsters_, state_, effects_);
     effects_.update(sdt);
 
-    // 检测准备 → 战斗（新波开始）触发随机事件 + 成就。
+    // 随机事件由 EventSystem 驱动：开波 / 收波 / 每帧推进 / 弹窗选择。
+    // 事件不叠加，清理共享字段的工作集中在 EventSystem 内部。
+    EventContext eventsCtx{state_, waves_, monsters_, towers_, map_, effects_};
     if (prevInPrep_ && !state_.inPrep) {
-        if (state_.nextWaveDoubled == 2) state_.eventTimer = 30.0f;  // 挑战波开始计时
-        if (state_.waveNo >= 2) rollRandomEvent();
+        events_.onWaveStart(eventsCtx, time_);
         checkAchievements();
-    } else if (!prevInPrep_ && state_.inPrep &&
-               state_.nextWaveDoubled == 2) {
-        // 论文查重挑战波清场：30 秒内清空则获得免死金牌。
-        if (state_.eventTimer > 0.0f) {
-            state_.maxHp += 10;
-            state_.hp = std::min(state_.maxHp, state_.hp + 10);
-            state_.showBanner(L"免死金牌！答卷耐久 +10", 3.0f);
-            state_.toast(L"限时清空成功，获得免死金牌", 3.0f);
-        } else {
-            state_.toast(L"论文查重超时，挑战失败", 2.5f);
-        }
-        state_.nextWaveDoubled = 0;
-        state_.eventType = EventType::None;
+    } else if (!prevInPrep_ && state_.inPrep) {
+        events_.onWaveEnd(eventsCtx);
     }
     prevInPrep_ = state_.inPrep;
 
-    updateEvents(dt);
+    events_.update(dt, eventsCtx);
     processDropTowers();
     checkEnd();
 }
@@ -469,6 +484,7 @@ void Game::checkEnd() {
         state_.selectedCell = {-1, -1};
         state_.helpOpen = false;
         effects_.screenShake(14.0f, 0.6f);
+        finishRun();
         state_.toast(L"答卷耐久归零……", 3.0f);
         sound::defeat();
         return;
@@ -480,108 +496,34 @@ void Game::checkEnd() {
         state_.buildKind = TowerKind::None;
         state_.selectedCell = {-1, -1};
         state_.helpOpen = false;
+        finishRun();
         state_.toast(L"全部波次完成，答卷守住！", 3.0f);
         sound::victory();
     }
 }
 
+// 完整结算才写入档案；中途按 R / 退出不计入，避免刷最佳记录。
+void Game::finishRun() {
+    profile_.submitRun(state_.score, state_.waveNo, state_.kills);
+    if (!saveProfile()) {
+        state_.toast(L"历史记录保存失败，请检查磁盘权限", 3.0f);
+    }
+}
+
+bool Game::saveProfile() {
+    try {
+        profile_.save();
+        profileNotice_.clear();
+        return true;
+    } catch (const std::exception&) {
+        profileNotice_ = L"历史记录保存失败，本局记录可能未写入磁盘";
+        return false;
+    }
+}
+
 // =============================================================================
-//  随机事件 / 成就
+//  成就
 // =============================================================================
-void Game::rollRandomEvent() {
-    // 有事件等待选择 / 挑战进行中时不重复触发。
-    if (state_.plagiarismOffer) return;
-    if (state_.nextWaveDoubled == 2) return;
-
-    const float roll = Renderer::noise01(state_.waveNo,
-                                         static_cast<int>(time_ * 1000.0f), 1);
-    if (roll >= config::kEventChance) return;
-
-    const EventType types[6] = {
-        EventType::Quiz,        EventType::NetworkDown,
-        EventType::Substitute,  EventType::Cheat,
-        EventType::Plagiarism,  EventType::Cleanup};
-    int idx = static_cast<int>(
-        Renderer::noise01(state_.waveNo, 2, 5) * 6.0f);
-    // 替考风波（变异 BOSS）前期太致命，第 6 波起才会出现；早期改触发突击测验。
-    if (types[idx] == EventType::Substitute && state_.waveNo < 6) {
-        idx = 0;
-    }
-    triggerEvent(types[idx]);
-}
-
-void Game::triggerEvent(EventType type) {
-    switch (type) {
-        case EventType::Quiz: {
-            state_.eventType = type;
-            state_.eventTimer = 15.0f;
-            state_.speedMult = 1.30f;
-            state_.goldMult = 2.0f;
-            state_.showBanner(L"【突击测验】", 2.2f);
-            state_.toast(L"15 秒内怪物移速 +30%，但击杀金币翻倍！", 3.2f);
-            break;
-        }
-        case EventType::NetworkDown: {
-            state_.eventType = type;
-            const int route =
-                (Renderer::noise01(3, state_.waveNo, 9) < 0.5f) ? 0 : 1;
-            state_.eventRoute = route;
-            waves_.blockRoute(route, state_);
-            state_.showBanner(L"【宿舍断网】", 2.2f);
-            state_.toast(route == 0 ? L"主路断网，本波怪物只走侧门"
-                                    : L"侧门断网，本波怪物只走主路",
-                         3.2f);
-            break;
-        }
-        case EventType::Substitute: {
-            state_.eventType = type;
-            const int count =
-                1 + ((Renderer::noise01(4, state_.waveNo, 13) < 0.5f) ? 1 : 0);
-            for (int i = 0; i < count; ++i) {
-                monsters_.spawnSubstituteBoss(i % 2);
-            }
-            state_.showBanner(L"【替考风波】", 2.2f);
-            state_.toast(L"变异 BOSS 混入考场！击杀后掉落高级塔", 3.2f);
-            break;
-        }
-        case EventType::Cheat: {
-            state_.eventType = type;
-            monsters_.markInvisibleRandom(0.35f);
-            state_.showBanner(L"【抄袭作弊】", 2.2f);
-            state_.toast(L"部分怪隐身了！用英语塔减速或题库塔 AOE 显形", 3.2f);
-            break;
-        }
-        case EventType::Plagiarism: {
-            state_.eventType = type;
-            state_.plagiarismOffer = true;
-            state_.showBanner(L"【论文查重】", 2.2f);
-            state_.toast(L"是否接受限时挑战？（Y 接受 / N 拒绝）", 3.2f);
-            break;
-        }
-        case EventType::Cleanup: {
-            state_.eventType = type;
-            towers_.shuffleAllTowers(map_, state_, effects_);
-            state_.showBanner(L"【大扫除】", 2.2f);
-            break;
-        }
-        default:
-            break;
-    }
-}
-
-void Game::updateEvents(float dt) {
-    if (state_.eventTimer <= 0.0f) return;
-    state_.eventTimer -= dt;
-    if (state_.eventTimer > 0.0f) return;
-    state_.eventTimer = 0.0f;
-    if (state_.eventType == EventType::Quiz) {
-        state_.speedMult = 1.0f;
-        state_.goldMult = 1.0f;
-        state_.eventType = EventType::None;
-        state_.toast(L"突击测验结束，怪物恢复正常", 2.0f);
-    }
-}
-
 void Game::checkAchievements() {
     static const int milestones[4] = {10, 30, 50, 100};
     static const wchar_t* names[4] = {L"早八全勤", L"图书馆钉子户", L"顺利毕业",
@@ -612,7 +554,7 @@ void Game::render() {
     if (!renderer_.ok()) return;
 
     renderer_.beginFrame(theme::kPaperDeep);
-    // 试卷命中时整屏轻微震颤；无震动时 offset 为 0，不影响正常画面。
+    // 屏幕震动（命中、漏怪、开波等）时整屏偏移；无震动时 offset 为 0，不影响正常画面。
     renderer_.setCameraOffset(effects_.shakeOffset(time_));
 
     MapPreview preview;
@@ -647,7 +589,8 @@ void Game::render() {
     towers_.draw(renderer_, map_, state_, monsters_, time_);
     monsters_.draw(renderer_, map_, state_.focusTargetId, time_);
     effects_.draw(renderer_, time_);
-    ui_.draw(renderer_, state_, map_, towers_, waves_, mouse_, time_);
+    ui_.draw(renderer_, state_, map_, towers_, waves_, mouse_, time_,
+             profile_.data(), profileNotice_);
     drawMinimap(renderer_);
 
     if (showFps_) {
@@ -734,7 +677,7 @@ void Game::drawMinimap(Renderer& renderer) {
         renderer.strokeCircle(end, 4.6f, withAlpha(theme::kGold, 0.8f), 0.9f);
     }
 
-    // 塔（按学科色的小点 + 一字柔光）
+    // 塔（按学科色的小点 + 一圈柔光）
     for (const auto& tower : towers_.towers()) {
         if (!tower || !tower->alive()) continue;
         const Vec2 m = toMini(map_.cellCenter(tower->cell()));

@@ -65,7 +65,7 @@ void MapRenderer::draw(Renderer& renderer, const Map& map, float time,
     renderer.pushClip(mapRect);
 
     // 地图是静态的：草地、网格、道路、装饰只画一次，之后每帧只贴一张图。
-    // 这是把帧率从 20 拉到 60+ 的关键优化（逐图元绘制在 1440p 很贵）。
+    // 静态缓存避免每帧重画道路、网格和装饰，是降低每帧绘制开销的关键优化。
     if (!cacheReady_ || !cache_.ok()) {
         cache_.beginFrame(theme::kPaperWarm);
         drawPaper(cache_, map, time);

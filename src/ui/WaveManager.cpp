@@ -1,5 +1,5 @@
 // =============================================================================
-//  WaveManager.cpp  ·  八波校园考试 + 无尽模式
+//  WaveManager.cpp  ·  无尽模式 + 经典 8 波数据表（后者为未启用的扩展接口）
 //  ---------------------------------------------------------------------------
 //  刷怪不用“每帧刷一只”，而是计时器攒间隔：
 //      spawnTimer -= dt;  while (spawnTimer <= 0) { 刷; spawnTimer += interval; }
@@ -21,7 +21,10 @@ namespace cwd {
 void WaveManager::buildPlans() {
     waves_.clear();
 
-    // 8 波校园考试。route 0=主路（上方入口），route 1=侧路（左方入口）。
+    // 经典 8 波校园考试数据表。
+    // 注意：当前主流程 reset() 直接进入无尽模式，菜单没有调用本函数；
+    // 它保留为“经典模式”扩展接口，不要把它当作已开放玩法。
+    // route 0=主路（上方入口），route 1=侧路（左方入口）。
     // 怪物血量/移速还会随波次由 waveHpScale / waveSpeedScale 全面升级。
 
     // 第 1 波：认识敌人。
@@ -452,7 +455,7 @@ WaveManager::WavePlan WaveManager::makeEndlessWave(int waveNumber) const {
     }
 
     // 第 1~19 波：混合升级波，难度随波次平滑上升。
-    // 早期波次是缓坡（第 1 波 12 只，逐波加压），第 5 波起出小 BOSS，
+    // 早期波次是缓坡（第 1 波 9 只，逐波加压），第 5 波起出小 BOSS，
     // 第 6 波起出大 BOSS；第 12 波起大 BOSS 双路齐出。
     const int e = std::max(0, waveNumber - 1);
     const bool bossWave = (e % 3 == 2) && e >= 5;   // 第 6/9/12/… 波

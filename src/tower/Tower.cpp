@@ -73,7 +73,7 @@ void Tower::takeDamage(int amount) {
 void Tower::addShield(int amount) {
     if (!alive_) return;
     amount = std::max(0, amount);
-    // 叠加到最高值，不无限堆叠；护盾耗尽后可被下一次脉冲重新补上。
+    // 护盾取当前值与新脉冲值的较大者，同值不重复叠加；耗尽后可被下一次脉冲补上。
     shield_ = std::max(shield_, amount);
     shieldMax_ = std::max(shieldMax_, amount);
 }
