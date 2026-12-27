@@ -221,6 +221,7 @@ Vec2 Map::pointAtDistance(int route, float d) const {
     const std::size_t index = static_cast<std::size_t>(
         std::max<std::ptrdiff_t>(1, it - cum.begin()));
     const std::size_t i = std::min(index, pts.size() - 1);
+    //以上为防越界措施
     const float segStart = cum[i - 1];
     const float segLen = cum[i] - segStart;
     const float t = segLen > 0.0001f ? (d - segStart) / segLen : 0.0f;
